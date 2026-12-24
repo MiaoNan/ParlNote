@@ -213,7 +213,10 @@ export function draftOver(doc: DocumentText, selection: Span, typed: string): Dr
   if (!touched.length) return null
   const wording = { start: touched[0].start, end: touched.at(-1)!.end }
   const range = { start: touched[0].passage.start, end: touched.at(-1)!.passage.end }
-  const corrected = trimSeparators(doc, range, correctedRange(doc, range)).trimEnd()
+  const corrected = correctedRange(doc, range).trimEnd()
+  // Words typed on a blank line hold on to a line break, so keep whole corrections.
+  const held = doc.edits.filter(edit => edit.intent === 'Correct' && overlaps(range, edit)).at(-1)?.end ?? 0
+  while (range.end > held && /\s/.test(doc.text[range.end - 1])) range.end--
   const before = corrected.slice(0, Math.max(0, selection.start - wording.start))
     + typed.replace(/\r\n?/g, '\n')
   const after = corrected.slice(Math.min(selection.end, wording.end) - wording.start)

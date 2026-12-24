@@ -348,6 +348,16 @@ describe('typing over a selection', () => {
     expect(typeOver(doc, 'A ', 'Zut')!.text).toBe('Zutbon.')
   })
 
+  it('covers words typed on a blank line', () => {
+    const doc = teach(documentText('A bon.\n\nBonjour.'), 'A bon.\nEnsuite on part.\nBonjour.', 23)
+    const draft = typeOver(doc, 'A bon.\nEnsuite', 'Puis')!
+    expect(draft).toMatchObject({ range: { start: 0, end: 8 }, text: 'Puis on part.' })
+    const saved = annotate(doc, draft.range, 'Reformulate', draft.text)
+    expect(handout(saved).map(part => part.alternatives.length)).toEqual([1, 0])
+    expect(annotate(doc, draft.range, 'Reformulate', 'A bon.\nEnsuite on part.')).toBe(doc)
+    expect(typeOver(doc, 'Ensuite', 'Puis')!.text).toBe('Puis on part.')
+  })
+
   it('stores nothing for the corrected wording of a sentence that has grown', () => {
     const saved = reformulate(documentText('Je vais au cinéma.'), 'vais', 'me rends')
     const grown = fix(saved, 'Hier Je vais au cinéma.', 5)
