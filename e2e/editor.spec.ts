@@ -376,6 +376,45 @@ test('a line break added after a sentence prints the sentence once', async ({ pa
   await expect(page.locator('.print-only section')).toHaveText(['A bon.', 'Bonjour.'])
 })
 
+test('a sentence dragged or put back beside a corrected one keeps the correction', async ({ page }) => {
+  await page.goto('/')
+  const field = page.getByRole('textbox')
+  await field.fill('Il vas bien.\nJe parle.\nOui.\nFin.')
+  await page.getByText('Review text').click()
+  const review = page.locator('.review')
+  await review.focus()
+  await review.evaluate(el => getSelection()!.collapse(el.firstChild, 6))
+  await page.keyboard.press('Backspace')
+  await expect(review.locator('ins')).toHaveText('va')
+  await page.getByText('Fix transcript').click()
+
+  const line = await field.evaluate((t: HTMLTextAreaElement) => {
+    t.focus()
+    t.setSelectionRange(23, 28)
+    const { left, top } = t.getBoundingClientRect()
+    const { paddingLeft, paddingTop, lineHeight } = getComputedStyle(t)
+    return { left: left + parseFloat(paddingLeft), top: top + parseFloat(paddingTop), height: parseFloat(lineHeight) }
+  })
+  await page.mouse.move(line.left + 15, line.top + line.height * 2.5)
+  await page.mouse.down()
+  await page.mouse.move(line.left + 5, line.top + line.height * 1.7, { steps: 5 })
+  await page.mouse.move(line.left + 1, line.top + line.height * 1.5)
+  await page.mouse.up()
+  await expect(field).toHaveValue('Il vas bien.\nOui.\nJe parle.\nFin.')
+  await page.getByText('Review text').click()
+  await expect(review.locator('del')).toHaveText('vas')
+
+  await page.getByText('Fix transcript').click()
+  await field.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(13, 18) })
+  await page.keyboard.press('Delete')
+  await expect(field).toHaveValue('Il vas bien.\nJe parle.\nFin.')
+  // The browser's own Undo, from its menu.
+  await page.evaluate(() => document.execCommand('undo'))
+  await expect(field).toHaveValue('Il vas bien.\nOui.\nJe parle.\nFin.')
+  await page.getByText('Review text').click()
+  await expect(review.locator('del')).toHaveText('vas')
+})
+
 test('finish, edit and navigate keep separate documents and undo histories', async ({ page }, info) => {
   const review = await correctedSentence(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
