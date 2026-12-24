@@ -31,7 +31,7 @@ These are recommended defaults. The remainder of this document uses them to make
 | Area | Expected interaction |
 | --- | --- |
 | Top toolbar | ParlNote, French locale, **Previous page**, question number, **Next page**, undo, redo and **Export PDF**. Session controls are deferred. |
-| Recording toolbar | One recording button at a time: **Stop** while starting or listening, otherwise **Resume** if the question has recorded time or **Start recording** if not. Listening time, recognition mode and **Original / Corrections** in review. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
+| Recording toolbar | One recording button at a time: **Stop** while starting or listening, otherwise **Resume** if the question has recorded time or **Start recording** if not. While stopping or installing a language pack, it is disabled and shows that state. Listening time, recognition mode and **Original / Corrections** in review. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
 | Document | A single, directly editable text area. Keep recognition timestamps internal. Never require an edit panel, a selection dialog or a separate save step. |
 | Live text | Show pending speech in a subdued, read-only footer. Append only final results, with natural spacing. Preserve manual line breaks. Follow the end only while the user is there. Offer **Jump to latest** when the teacher is reading above. |
 

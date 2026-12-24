@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { AudioLines, ChevronDown, Cloud, Info, Mic, Play, ShieldCheck, Square } from 'lucide-react'
 import { time, type View } from './transcript'
 import type { Processing } from './speech'
@@ -28,14 +29,16 @@ export function Recorder({ mic, view, setView, reviewing, locked }: {
   const canStop = listening || mic.phase === 'Starting'
   const local = mic.mode === 'local'
   const views: View[] = ['Original', 'Corrections']
+  // The button changes under the pointer. A double click must not undo itself.
+  const once = (action: () => void) => (e: MouseEvent) => { if (e.detail < 2) action() }
   return <>
     <div className="toolbar">
       <div className="recording">
         {listening || mic.busy
-          ? <button className="primary" disabled={!canStop} onClick={() => mic.stop()}>
+          ? <button className="primary" disabled={!canStop} onClick={once(mic.stop)}>
               <Square size={14} fill="currentColor" />{canStop ? 'Stop' : mic.phase + '…'}
             </button>
-          : <button className="primary" disabled={locked} onClick={() => mic.start()}>
+          : <button className="primary" disabled={locked} onClick={once(mic.start)}>
               {mic.elapsed ? <><Play size={17} />Resume</> : <><Mic size={18} />Start recording</>}
             </button>}
         <div className="timer" aria-label="Recording time">

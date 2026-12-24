@@ -79,8 +79,9 @@ function Workspace({ questions, index, settings, move }: {
     if (pending.current) pending.current.push(result)
     else dispatch({ type: 'speech', result })
     setExample(false)
-  }, settings, initial.recorded)
+  }, () => composing(false), settings, initial.recorded)
   const listening = mic.phase === 'Listening'
+  const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
 
   function beginReview() {
@@ -90,8 +91,9 @@ function Workspace({ questions, index, settings, move }: {
   }
 
   function leave(action: 'finish' | 'print' | -1 | 1) {
-    if (recording) {
+    if (recording || (interrupted && action !== 'print')) {
       // Wait for any final result from stop() before snapshotting this question.
+      // After an interruption there is none, but stop() clears it and opens review.
       transition.current = action
       mic.stop()
     } else if (action === 'print') {
@@ -200,7 +202,7 @@ function Workspace({ questions, index, settings, move }: {
                   <button key={option} aria-pressed={view !== 'Original' && intent === option}
                     onMouseDown={e => e.preventDefault()} onClick={() => choose(option)}>{option}</button>)}
               </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>
-                : hasText ? <button className="add" onClick={beginReview}>Review text <ArrowRight size={16} /></button>
+                : hasText ? <button className="add" onClick={() => interrupted ? mic.stop() : beginReview()}>Review text <ArrowRight size={16} /></button>
                 : <button className="link" onClick={() => {
                     dispatch({ type: 'example' })
                     setExample(true)

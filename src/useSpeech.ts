@@ -6,7 +6,9 @@ type Run = Awaited<ReturnType<typeof prepareSpeech>>
 
 export type SpeechSettings = { language: string; mode: Processing }
 
-export function useSpeech(onFinal: (text: string) => void, settings: SpeechSettings, recordedMs: number) {
+export function useSpeech(
+  onFinal: (text: string) => void, onStop: () => void, settings: SpeechSettings, recordedMs: number,
+) {
   const [language, setLanguage] = useState(settings.language)
   const [mode, setMode] = useState(settings.mode)
   const [phase, setPhase] = useState<Phase>('Ready')
@@ -53,8 +55,10 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
     freezeTimer()
     setInterim('')
     setBasic(false)
+    // Review replaces the text field, so an accent still being composed never ends.
+    if (stopping.current) onStop()
     setPhase(stopping.current ? 'Stopped' : 'Interrupted')
-    setMessage(error ?? (stopping.current ? '' : 'Recognition ended. Resume when you’re ready.'))
+    setMessage(error ?? (stopping.current ? '' : 'Recognition ended. Continue when you’re ready.'))
     stopping.current = false
   }
 
