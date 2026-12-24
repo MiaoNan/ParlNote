@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { annotate, cleanText, compare, documentText, fix, handout, history, passages, teach, transcript, type DocumentText, type History } from '../src/transcript'
+import { annotate, cleanText, compare, documentText, fix, handout, history, passages, teach, transcript, type DocumentText, type History } from '../src/transcript/transcript'
 
 const examples: [string, string, string[]][] = [
   ['Je vais à le cinéma.', 'Je vais au cinéma.', ['-à le', '+au']],

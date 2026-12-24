@@ -1,5 +1,5 @@
 import { AudioLines, ChevronDown, Cloud, Info, Mic, Pause, Play, ShieldCheck, Square } from 'lucide-react'
-import { time, type View } from './transcript'
+import { time, type View } from '../transcript/transcript'
 import type { Processing } from './speech'
 import type { useSpeech } from './useSpeech'
 

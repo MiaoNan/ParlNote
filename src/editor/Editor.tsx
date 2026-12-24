@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, CornerDownRight } from 'lucide-react'
-import { compare, cleanText, correctedRange, passages, type DocumentText, type Intent, type Passage, type View } from './transcript'
+import { compare, cleanText, correctedRange, passages, type DocumentText, type Intent, type Passage, type View } from '../transcript/transcript'
 
 export function TranscriptField({ text, update, composing }: {
   text: string

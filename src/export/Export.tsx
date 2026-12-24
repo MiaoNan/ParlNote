@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Printer, X } from 'lucide-react'
-import { PassageText } from './Editor'
-import { cleanText, handout, time, type DocumentText, type Passage } from './transcript'
-import type { useSpeech } from './useSpeech'
+import { PassageText } from '../editor/Editor'
+import { cleanText, handout, time, type DocumentText, type Passage } from '../transcript/transcript'
+import type { useSpeech } from '../speech/useSpeech'
 
 type Page = { doc: DocumentText; duration: () => number }
 type Snapshot = { number: number; doc: DocumentText; duration: number; passages: Passage[] }

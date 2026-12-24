@@ -1,10 +1,10 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, PencilLine, Redo2, Undo2, X } from 'lucide-react'
-import { Review, TranscriptField } from './Editor'
-import { Language, Recorder } from './Recorder'
-import { Export } from './Export'
-import { history, transcript, type History, type Intent, type View } from './transcript'
-import { useSpeech, type SpeechSettings } from './useSpeech'
+import { Review, TranscriptField } from './editor/Editor'
+import { Language, Recorder } from './speech/Recorder'
+import { Export } from './export/Export'
+import { history, transcript, type History, type Intent, type View } from './transcript/transcript'
+import { useSpeech, type SpeechSettings } from './speech/useSpeech'
 
 type Question = {
   history: History

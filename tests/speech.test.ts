@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { PackNeeded, prepareSpeech } from '../src/speech'
+import { PackNeeded, prepareSpeech } from '../src/speech/speech'
 
 const events = () => ({ started: vi.fn(), ended: vi.fn(), error: vi.fn(), interim: vi.fn(), final: vi.fn() })
 
