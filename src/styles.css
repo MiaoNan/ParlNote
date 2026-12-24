@@ -142,6 +142,10 @@ footer { min-height: 58px; border-top: 1px solid var(--line); padding: 12px 34px
 .live strong, .live > svg { font-weight: 570; color: var(--accent); }
 .live span[lang] { font: italic 18px/1.5 "Source Serif", Georgia, serif; max-height: 54px; overflow: auto; overflow-wrap: anywhere; }
 .hint { gap: 7px; }
+/* The notice takes its line from the padding, so the document doesn't move. */
+.removal { flex-basis: 100%; font-size: 12px; line-height: 16px; font-weight: 560; color: var(--ink); }
+.removal:empty { position: absolute; }
+footer:has(.removal:not(:empty)) { flex-wrap: wrap; align-content: center; row-gap: 0; padding-block: 3px 5px; }
 
 .print-only { display: none; }
 
@@ -201,7 +205,7 @@ footer { min-height: 58px; border-top: 1px solid var(--line); padding: 12px 34px
   .sheet-heading { padding-inline: 12px; gap: 6px; }
   .sheet-heading > div { gap: 6px; }
   .intents button { font-size: 12px; padding: 6px 9px; }
-  .hint { font-size: 11px; }
+  .hint, .removal { font-size: 11px; }
   .recording { flex-wrap: wrap; }
 }
 @media (max-width: 375px) {

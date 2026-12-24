@@ -12,10 +12,21 @@ export function TranscriptField({ text, update, composing }: {
   const initial = useRef(text)
   const [away, setAway] = useState(false)
 
+  function follow() {
+    const el = input.current!
+    setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
+  }
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(follow)
+    observer.observe(input.current!)
+    return () => observer.disconnect()
+  }, [])
+
   useLayoutEffect(() => {
     const el = input.current!
     const previous = el.value
-    if (text === previous) return
+    if (text === previous) return follow()
     const { selectionStart, selectionEnd, selectionDirection, scrollTop } = el
     const atBottom = el.scrollHeight - el.clientHeight - scrollTop < 24
     const reading = document.activeElement === el && (selectionStart !== selectionEnd || selectionEnd < previous.length)
@@ -31,24 +42,22 @@ export function TranscriptField({ text, update, composing }: {
       el.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
       el.scrollTop = scrollTop
     }
-    setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
+    follow()
   }, [text])
 
   return <div className="writing">
     <textarea ref={input} aria-label="Transcript" lang="fr" className="manuscript"
       defaultValue={initial.current} placeholder="Start recording or type French here…"
-      onScroll={e => {
-        const el = e.currentTarget
-        setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
-      }}
+      onScroll={follow}
       onCompositionStart={() => composing(true)}
       onCompositionEnd={e => {
         update(e.currentTarget.value, e.currentTarget.selectionEnd)
         composing(false)
       }}
-      onChange={e => {
+      // React's onChange misses an edit that returns to the text from before setRangeText.
+      onInput={e => {
         // Dropped or restored words stay selected. The hint is where new text ends.
-        if (!(e.nativeEvent as InputEvent).isComposing) update(e.target.value, e.target.selectionEnd)
+        if (!(e.nativeEvent as InputEvent).isComposing) update(e.currentTarget.value, e.currentTarget.selectionEnd)
       }} />
     {away && <button className="secondary jump" onClick={() => {
       const el = input.current!

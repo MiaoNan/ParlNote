@@ -9,10 +9,11 @@ export type DocumentText = {
   text: string
   edits: Edit[]
   speech: (Final & Span)[]
+  removed: Edit[]
 }
 
 export function documentText(text = ''): DocumentText {
-  return { text, edits: [], speech: [] }
+  return { text, edits: [], speech: [], removed: [] }
 }
 
 const words = new Intl.Segmenter('fr', { granularity: 'word' })
@@ -120,11 +121,12 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
   while (start < Math.min(caret - Math.max(delta, 0), old.length, text.length) && old[start] === text[start]) start++
   let end = old.length
   while (end > start && end + delta > start && old[end - 1] === text[end + delta - 1]) end--
-  const edits: Edit[] = []
+  const edits: Edit[] = [], removed = doc.removed.slice()
   for (const edit of doc.edits) {
     if (edit.end <= start) edits.push(edit)
     else if (edit.start >= end) edits.push({ ...edit, start: edit.start + delta, end: edit.end + delta })
     // A changed baseline invalidates only intersecting teaching marks.
+    else removed.push(edit)
   }
   // A phrase is often selected together with the space beside it.
   const cut = old.slice(start, end)
@@ -140,7 +142,7 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
       end: item.end > end ? item.end + delta : Math.min(item.end, start),
     }
   })
-  return { text, edits, speech }
+  return { text, edits, speech, removed }
 }
 
 // Reformulations are alternatives to the corrected wording. Never include
@@ -319,16 +321,16 @@ export function handout(doc: DocumentText) {
     || p.pieces.some(piece => piece.edit) || doc.text.slice(p.start, p.end).trim())
 }
 
-export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[] }
+export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[]; dismissed: Edit[] }
 export type Action =
   | { type: 'speech'; result: Final }
   | { type: 'fix'; text: string; caret?: number }
   | { type: 'teach'; text: string; caret: number }
   | { type: 'reformulate'; range: Span; text: string }
-  | { type: 'undo' | 'redo' | 'example' }
+  | { type: 'undo' | 'redo' | 'example' | 'clear' | 'dismiss' }
 
 export function history(doc = documentText()): History {
-  return { doc, past: [], future: [] }
+  return { doc, past: [], future: [], dismissed: [] }
 }
 
 // Speech never consumes an undo step. Reapply just the finals received
@@ -338,23 +340,46 @@ function restore(snapshot: DocumentText, current: DocumentText) {
 }
 
 export function transcript(state: History, action: Action): History {
-  const { doc, past, future } = state
+  const { doc, past, future, dismissed } = state
   if (action.type === 'speech') return { ...state, doc: append(doc, action.result) }
+  if (action.type === 'dismiss') return { ...state, dismissed: doc.removed }
   if (action.type === 'undo') {
     const last = past.at(-1)
     if (!last) return state
-    return { doc: restore(last, doc), past: past.slice(0, -1), future: [...future, doc] }
+    return {
+      doc: restore(last, doc), past: past.slice(0, -1), future: [...future, doc],
+      // Redo can remove the restored feedback again, which needs a new notice.
+      dismissed: dismissed.filter(edit => last.removed.includes(edit)),
+    }
   }
   if (action.type === 'redo') {
     const last = future.at(-1)
     if (!last) return state
-    return { doc: restore(last, doc), past: [...past, doc], future: future.slice(0, -1) }
+    return { ...state, doc: restore(last, doc), past: [...past, doc], future: future.slice(0, -1) }
   }
   const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
     : action.type === 'teach' ? teach(doc, action.text, action.caret)
     : action.type === 'reformulate' ? annotate(doc, action.range, 'Reformulate', action.text)
+    // Clearing the example is a request, so its feedback doesn't count as removed.
+    : action.type === 'clear' ? { ...fix(doc, ''), removed: doc.removed }
     // restore() counts the speech records, so keep them without any words.
-    : { ...exampleDocument(), speech: doc.speech.map(item => ({ ...item, start: 0, end: 0 })) }
+    : { ...exampleDocument(), speech: doc.speech.map(item => ({ ...item, start: 0, end: 0 })), removed: doc.removed }
   if (next === doc) return state
-  return { doc: next, past: [...past.slice(-99), doc], future: [] }
+  return { ...state, doc: next, past: [...past.slice(-99), doc], future: [] }
+}
+
+// Each document carries what fixes have removed from it, so Undo and Redo
+// also bring back the notice that belongs to that wording.
+export function removalNotice({ doc, past, dismissed }: History) {
+  const removed = doc.removed.filter(edit => !dismissed.includes(edit))
+  if (!removed.length) return ''
+  const corrections = removed.filter(edit => edit.intent === 'Correct').length
+  const alternatives = removed.length - corrections
+  const names = []
+  if (corrections) names.push(corrections > 1 ? corrections + ' corrections' : 'a correction')
+  if (alternatives) names.push(alternatives > 1 ? alternatives + ' alternatives' : 'an alternative')
+  // Every keystroke is an undo step, so a long fix can outlast the history.
+  const oldest = past[0] ?? doc
+  const lost = removed.some(edit => oldest.removed.includes(edit))
+  return `Removed ${names.join(' and ')}.` + (lost ? '' : ' Undo to restore.')
 }
