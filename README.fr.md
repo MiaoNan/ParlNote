@@ -29,12 +29,12 @@ Ouvrez dans Chrome l’adresse locale indiquée par Vite. Une fois les dépendan
 
 ## Utiliser ParlNote en cours
 
-1. **Recueillir une réponse.** Choisissez **French (France)** ou **French (Canada)**, puis cliquez sur **Start recording**. Vous pouvez aussi saisir la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte. Vous pouvez modifier les passages précédents pendant l’enregistrement ou en pause.
-2. **Corriger le texte.** Cliquez sur **Stop** après l’enregistrement ou sur **Review text** après une saisie au clavier. Le mode **Correct** est activé par défaut. Modifiez directement le texte. Les mots barrés en rouge sont protégés.
+1. **Recueillir une réponse.** Choisissez **French (France)** ou **French (Canada)**, puis cliquez sur **Start recording**. Vous pouvez aussi saisir la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte. Vous pouvez modifier les passages précédents pendant l’enregistrement.
+2. **Corriger le texte.** Cliquez sur **Stop** après l’enregistrement ou sur **Review text** après une saisie au clavier ou une interruption. Le mode **Correct** est activé par défaut. Modifiez directement le texte. Les mots barrés en rouge sont protégés. Cliquez sur **Resume** pour reprendre l’enregistrement.
 3. **Proposer une reformulation.** Cliquez sur **Reformulate** pour partir de la phrase corrigée. Les marques de révision disparaissent temporairement. Effacez la proposition en vert pour retrouver la phrase corrigée. Revenez à **Correct** pour afficher les marques de révision.
 4. **Relire et terminer.** Passez de **Original** à **Corrections** pour comparer la réponse initiale et la version annotée. Si vous modifiez un passage annoté avec **Fix transcript**, les annotations concernées disparaissent. **Undo** permet de les rétablir. Cliquez sur **Finish** pour passer en lecture seule, puis sur **Edit** pour reprendre la correction.
 5. **Changer de question.** Utilisez **Previous page** et **Next page**. À la dernière question, **Next page** ouvre une nouvelle page vierge. Chaque question conserve sa transcription, ses annotations et son historique de modifications.
-6. **Exporter la fiche de révision.** Cliquez sur **Export PDF**. Sélectionnez la question en cours ou toutes les questions, puis la transcription complète ou les seuls passages annotés. Si nécessaire, mettez l’enregistrement en pause. Dans la boîte de dialogue d’impression de Chrome, choisissez « Enregistrer au format PDF ». Pour une impression au format A4, désactivez les en-têtes et les pieds de page du navigateur.
+6. **Exporter la fiche de révision.** Cliquez sur **Export PDF**, puis choisissez « Enregistrer au format PDF » dans la boîte de dialogue d’impression de Chrome. La fiche réunit toutes les questions qui contiennent du texte, avec leurs corrections et leurs reformulations. Si un enregistrement est en cours, ParlNote l’arrête et attend les derniers mots avant d’ouvrir la boîte de dialogue. Pour une impression au format A4, désactivez les en-têtes et les pieds de page du navigateur.
 
 ## Reconnaissance vocale et confidentialité
 
@@ -57,4 +57,4 @@ ParlNote utilise React, TypeScript et Vite. L’application fonctionne dans le n
 
 Pour tester le microphone, prononcez deux phrases courtes. Modifiez la première pendant que vous en dictez une troisième. Vérifiez que la modification et la nouvelle phrase figurent toutes deux dans la transcription.
 
-La [feuille de route](ROADMAP.md#next-steps) présente les évolutions prévues pour la reformulation du texte sélectionné et la simplification des commandes d’enregistrement.
+La [feuille de route](ROADMAP.md#next-steps) présente l’évolution prévue pour la reformulation du texte sélectionné.
