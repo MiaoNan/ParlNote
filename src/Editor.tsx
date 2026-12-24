@@ -171,6 +171,11 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, locked: boolean)
         }
       }
     }
+    // The line after a final line break shows only if something is on it.
+    const last = body.lastChild
+    if (passage.end === doc.text.length && last?.nodeName !== 'DEL' && last?.textContent?.endsWith('\n')) {
+      body.append(document.createElement('br'))
+    }
     for (const alternative of passage.alternatives) {
       const line = mark('span', '', true)
       line.className = 'alternative'
@@ -353,11 +358,15 @@ export function Review({ doc, view, finished, update, reformulate }: {
       // Chrome keeps one undo stack. Once the reformulation box has nothing left
       // to undo, it would go on to the typing here.
       if (event.inputType.startsWith('history') && document.activeElement !== el) event.preventDefault()
+      if (/^insert(LineBreak|Paragraph)$/.test(event.inputType)) return insert(event, '\n')
       if (event.inputType !== 'insertText' && event.inputType !== 'insertFromPaste') return
       const typed = event.data ?? event.dataTransfer?.getData('text/plain')
       const selection = chosenSpan()
       const next = typed && selection && draftOver(doc, selection, typed)
-      if (!next) return
+      if (!next) {
+        if (typed && event.inputType === 'insertFromPaste') insert(event, typed.replace(/\r\n?/g, '\n'))
+        return
+      }
       event.preventDefault()
       open(next)
     }
@@ -418,6 +427,21 @@ export function Review({ doc, view, finished, update, reformulate }: {
   function cancel() {
     discarded.current = true
     close()
+  }
+
+  // At the very end, Chrome adds a second line break to show the first, and can
+  // lose the caret after a paste. A break over a selection can double too.
+  function insert(event: InputEvent, text: string) {
+    const el = field.current!, at = caretOffset(el)
+    const previous = passages(doc).map(part => cleanText(doc, part)).join('')
+    const { start, end } = selectedSpan(el) ?? { start: at, end: at }
+    if (start === null || end === null || start === end && end < previous.length) return
+    event.preventDefault()
+    const value = previous.slice(0, start) + text + previous.slice(end), caret = start + text.length
+    if (value === previous) return placeCaret(el, caret)
+    typed.current = { value, caret }
+    flushSync(() => update(value, caret))
+    if (end === previous.length) el.scrollTop = el.scrollHeight
   }
 
   function commit() {

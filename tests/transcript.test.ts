@@ -327,9 +327,11 @@ describe('edits on blank lines and repeated sentences', () => {
     expect(doc).toEqual(original)
   })
 
-  it('prints a blank line only when it gained words', () => {
+  it('prints a blank line only when it carries feedback', () => {
     const doc = documentText('A.\n\nB.')
-    expect(handout(type(doc, 'A.\n\n\nB.', 4))).toHaveLength(2)
+    expect(handout(doc)).toHaveLength(2)
+    expect(handout(type(doc, 'A.\n\n\nB.', 4))).toHaveLength(3)
+    expect(handout(type(doc, 'A.\nB.', 3))).toHaveLength(3)
     expect(handout(annotate(doc, { start: 3, end: 4 }, 'Reformulate', 'Et puis ?'))).toHaveLength(3)
   })
 

@@ -303,7 +303,7 @@ export function draftOf(doc: DocumentText, alternative: Edit): Draft {
 
 export function handout(doc: DocumentText) {
   return passages(doc).filter(p => p.alternatives.length > 0
-    || (doc.text.slice(p.start, p.end) + cleanText(doc, p)).trim())
+    || p.pieces.some(piece => piece.edit) || doc.text.slice(p.start, p.end).trim())
 }
 
 export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[] }

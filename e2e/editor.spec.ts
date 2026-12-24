@@ -748,6 +748,12 @@ test('a sentence dragged or put back beside a corrected one keeps the correction
   await expect(review.locator('del')).toHaveText('vas')
 })
 
+async function paste(page: Page, text: string) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(text => navigator.clipboard.writeText(text), text)
+  await page.keyboard.press('Control+v')
+}
+
 async function reviewAt(page: Page, before: string, after: string) {
   await page.goto('/')
   await page.getByRole('textbox').fill(before + after)
@@ -869,6 +875,71 @@ test('Delete and Enter work around red marks at the start, in a row, after an ad
   await review.evaluate(el => getSelection()!.setBaseAndExtent(el.firstChild!, 1, el.firstChild!, 3))
   await page.keyboard.press('Delete')
   expect(await current(page)).toBe('UDeux.')
+})
+
+test('Enter at the end of the text adds one line break, and Backspace takes it back', async ({ page }) => {
+  const review = await reviewAt(page, 'Je parle.', '')
+  const press = async (...keys: string[]) => { for (const key of keys) await page.keyboard.press(key) }
+  const wording = () => review.evaluate(el => [...el.childNodes].filter(node => node.nodeName !== 'DEL').map(node => node.textContent).join(''))
+  await press('Enter')
+  expect(await wording()).toBe('Je parle.\n')
+  await press('Backspace')
+  await expect(review.locator('del,ins')).toHaveCount(0)
+  await press('Enter', 'x', 'Backspace')
+  expect(await wording()).toBe('Je parle.\n')
+  await press('Backspace')
+  await expect(review.locator('del,ins')).toHaveCount(0)
+  await press('Enter', 'Enter')
+  expect(await wording()).toBe('Je parle.\n\n')
+  await page.keyboard.type('Oui.')
+  expect(await wording()).toBe('Je parle.\n\nOui.')
+  await press('Backspace', 'Enter')
+  await page.keyboard.type('Non.')
+  expect(await wording()).toBe('Je parle.\n\nOui\nNon.')
+  await press('Enter')
+  await paste(page, 'Bien.\r\n')
+  await page.keyboard.type('Fin.')
+  expect(await wording()).toBe('Je parle.\n\nOui\nNon.\nBien.\nFin.')
+})
+
+test('text added after a removed ending keeps its line breaks and stays in view', async ({ page }) => {
+  const review = await reviewAt(page, 'Je parle.', '')
+  const wording = () => review.evaluate(el => [...el.childNodes].filter(node => node.nodeName !== 'DEL').map(node => node.textContent).join(''))
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Oui.')
+  expect(await wording()).toBe('Je parle\nOui.')
+  await page.keyboard.press('Control+z')
+  expect(await wording()).toBe('Je parle\nOui')
+  await page.keyboard.press('End')
+  await paste(page, '\nLigne.'.repeat(40) + '\n')
+  await page.keyboard.press('Enter')
+  const bottom = () => review.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+  expect(await review.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200)
+  expect(await bottom()).toBeLessThan(2)
+  await page.keyboard.type('x')
+  expect(await wording()).toMatch(/Ligne\.\n\nx$/)
+  expect(await bottom()).toBeLessThan(2)
+})
+
+test('Enter over a selection beside a removed line break adds one', async ({ page }) => {
+  const review = await reviewAt(page, 'Un.', '\nDeux.')
+  await page.keyboard.press('Delete')
+  await expect(review.locator('del')).toHaveText('\n')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Enter')
+  expect(await review.evaluate(el => [...el.childNodes].filter(node => node.nodeName !== 'DEL').map(node => node.textContent).join(''))).toBe('Un\nDeux.')
+})
+
+test('a line break before a deleted last line stays while typing elsewhere', async ({ page }) => {
+  const review = await reviewAt(page, 'un.\nDeux.', '')
+  for (const _ of 'Deux.') await page.keyboard.press('Backspace')
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.type('Et ')
+  await expect(review.locator('ins')).toHaveText('Et ')
+  expect(await review.textContent()).toBe('Et un.\nDeux.')
 })
 
 test('decomposed accents keep their marks, their stored form and the caret', async ({ page }) => {
