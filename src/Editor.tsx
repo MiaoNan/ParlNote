@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowDown, CornerDownRight } from 'lucide-react'
-import { compare, cleanText, correctedRange, passages, type DocumentText, type Intent, type Passage, type View } from './transcript'
+import { compare, cleanText, draftOf, draftOver, passages, type DocumentText, type Draft, type Passage, type Span, type View } from './transcript'
 
 export function TranscriptField({ text, update, composing }: {
   text: string
@@ -88,29 +89,46 @@ function readText(fragment: DocumentFragment) {
   return fragment.textContent ?? ''
 }
 
-function caretOffset(root: HTMLElement) {
-  const selection = window.getSelection()
-  if (!selection?.focusNode || !root.contains(selection.focusNode)) return null
+function textOffset(root: HTMLElement, node: Node, offset: number) {
   const prefix = document.createRange()
   prefix.selectNodeContents(root)
-  prefix.setEnd(selection.focusNode, selection.focusOffset)
+  prefix.setEnd(node, offset)
   return readText(prefix.cloneContents()).length
 }
 
-function placeCaret(root: HTMLElement, position: number) {
+function caretOffset(root: HTMLElement) {
+  const selection = window.getSelection()
+  if (!selection?.focusNode || !root.contains(selection.focusNode)) return null
+  return textOffset(root, selection.focusNode, selection.focusOffset)
+}
+
+function selectedSpan(root: HTMLElement): Span | null {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return null
+  const range = selection.getRangeAt(0)
+  if (!root.contains(range.commonAncestorContainer)) return null
+  const start = textOffset(root, range.startContainer, range.startOffset)
+  const end = textOffset(root, range.endContainer, range.endOffset)
+  return start < end ? { start, end } : null
+}
+
+// A position between two nodes is the end of the first, unless a range opens
+// there. Then it's the start of the second.
+function locate(root: HTMLElement, position: number, opening = false): [Node, number] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let last: Node | null = null
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.parentElement?.closest('[data-static]')) continue
     last = node
     const length = node.textContent?.length ?? 0
-    if (position <= length) {
-      window.getSelection()?.collapse(node, position)
-      return
-    }
+    if (opening ? position < length : position <= length) return [node, position]
     position -= length
   }
-  window.getSelection()?.collapse(last ?? root, last?.textContent?.length ?? root.childNodes.length)
+  return [last ?? root, last?.textContent?.length ?? root.childNodes.length]
+}
+
+function placeCaret(root: HTMLElement, position: number) {
+  window.getSelection()?.collapse(...locate(root, position))
 }
 
 function mark(tag: string, text: string, fixed = false) {
@@ -123,28 +141,17 @@ function mark(tag: string, text: string, fixed = false) {
   return node
 }
 
-function draw(root: HTMLElement, doc: DocumentText, view: View, intent: Intent) {
+function draw(root: HTMLElement, doc: DocumentText, view: View, locked: boolean) {
   if (view === 'Original') {
     root.textContent = doc.text
     return
   }
   const body = document.createDocumentFragment()
-  for (const passage of passages(doc, intent)) {
+  for (const passage of passages(doc)) {
     for (const { start, end, edit } of passage.pieces) {
       const original = doc.text.slice(start, end)
       if (!edit) {
         body.append(original)
-      } else if (intent === 'Reformulate' && edit.intent === 'Correct') {
-        body.append(edit.text)
-      } else if (intent === 'Reformulate') {
-        const baseline = mark('span', correctedRange(doc, edit), true)
-        baseline.className = 'rephrased'
-        const label = mark('span', 'Reformulation', true)
-        label.className = 'alt-label'
-        label.lang = 'en'
-        const alternative = mark('span', edit.text)
-        alternative.className = 'rewritten'
-        body.append(baseline, label, alternative)
       } else {
         const changes = compare(original, edit.text)
         // Keep the exact text under the caret, even for whitespace-only changes.
@@ -159,18 +166,21 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, intent: Intent) 
         }
       }
     }
-    if (intent === 'Correct') {
-      for (const alternative of passage.alternatives) {
-        const line = mark('span', '', true)
-        line.className = 'alternative'
-        const label = mark('span', 'Reformulation')
-        label.lang = 'en'
-        label.className = 'alt-label'
-        const text = mark('span', alternative.text)
-        text.className = 'rewritten'
-        line.append(label, text)
-        body.append(line)
+    for (const alternative of passage.alternatives) {
+      const line = mark('span', '', true)
+      line.className = 'alternative'
+      if (!locked) {
+        line.dataset.start = String(alternative.start)
+        line.role = 'button'
+        line.tabIndex = 0
       }
+      const label = mark('span', 'Reformulation')
+      label.lang = 'en'
+      label.className = 'alt-label'
+      const text = mark('span', alternative.text)
+      text.className = 'rewritten'
+      line.append(label, text)
+      body.append(line)
     }
   }
   root.replaceChildren(body)
@@ -192,31 +202,154 @@ function protectMarkers(event: InputEvent) {
   }
 }
 
-export function Review({ doc, view, intent, finished, update }: {
-  doc: DocumentText; view: View; intent: Intent; finished: boolean
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(value, max))
+}
+
+// Floats over the page, so opening it never moves the transcript.
+function Reformulation({ draft, field, close }: {
+  draft: Draft; field: React.RefObject<HTMLDivElement | null>
+  close: (text?: string, next?: EventTarget | null) => void
+}) {
+  const panel = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  function sentences() {
+    const range = document.createRange()
+    range.setStart(...locate(field.current!, draft.wording.start, true))
+    range.setEnd(...locate(field.current!, draft.wording.end))
+    return range
+  }
+
+  function place() {
+    const el = panel.current!, gap = 8
+    const { clientWidth, clientHeight } = document.documentElement
+    const area = field.current!.getBoundingClientRect()
+    const target = sentences().getBoundingClientRect()
+    const below = clamp(target.bottom, area.top, area.bottom) + gap
+    const above = clamp(target.top, area.top, area.bottom) - gap - el.offsetHeight
+    const top = below + el.offsetHeight + gap <= clientHeight ? below : above
+    el.style.top = clamp(top, gap, clientHeight - el.offsetHeight - gap) + 'px'
+    el.style.left = clamp(target.left, gap, clientWidth - el.offsetWidth - gap) + 'px'
+  }
+
+  useLayoutEffect(() => {
+    const el = input.current!
+    place()
+    el.setSelectionRange(draft.caret, draft.caret)
+    el.focus()
+    CSS.highlights.set('reformulating', new Highlight(sentences()))
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      CSS.highlights.delete('reformulating')
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [])
+
+  return <div ref={panel} className="reformulation" role="dialog" aria-label="Reformulation"
+    onMouseDown={e => { if (e.target !== input.current) e.preventDefault() }}
+    onBlur={e => {
+      // Switching to another browser window blurs the box but leaves it active.
+      if (document.activeElement !== e.target && !e.currentTarget.contains(e.relatedTarget)) {
+        close(input.current!.value, e.relatedTarget)
+      }
+    }}
+    onKeyDown={e => {
+      e.stopPropagation() // Undo in the box is its own, not the lesson's.
+      if (e.key === 'Escape' && !e.nativeEvent.isComposing) close()
+      // The print shortcut opens the browser's dialog without moving focus.
+      if (e.key.toLowerCase() === 'p' && (e.metaKey || e.ctrlKey)) close(input.current!.value)
+    }}>
+    <span className="alt-label">Reformulation</span>
+    <textarea ref={input} aria-label="Reformulation text" lang="fr" spellCheck={false}
+      defaultValue={draft.text} onInput={place}
+      onKeyDown={e => {
+        if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+        e.preventDefault()
+        close(input.current!.value)
+      }} />
+    <div>
+      <span>Enter to save, Esc to cancel</span>
+      <button className="primary" onClick={() => close(input.current!.value)}>Done</button>
+    </div>
+  </div>
+}
+
+export function Review({ doc, view, finished, update, reformulate }: {
+  doc: DocumentText; view: View; finished: boolean
   update: (text: string, caret: number) => void
+  reformulate: (range: Span, text: string) => void
 }) {
   const field = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
+  const composedOver = useRef<Span | null>(null)
+  const selecting = useRef(false)
   const nextCaret = useRef<number | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
   const locked = finished || view === 'Original'
-  const layer = finished ? 'Correct' : intent
 
   useLayoutEffect(() => {
     const el = field.current!
-    el.addEventListener('beforeinput', protectMarkers)
-    return () => el.removeEventListener('beforeinput', protectMarkers)
-  }, [])
+    function beforeInput(event: InputEvent) {
+      protectMarkers(event)
+      // Chrome keeps one undo stack. Once the reformulation box has nothing left
+      // to undo, it would go on to the typing here.
+      if (event.inputType.startsWith('history') && document.activeElement !== el) event.preventDefault()
+      if (event.inputType !== 'insertText' && event.inputType !== 'insertFromPaste') return
+      const typed = event.data ?? event.dataTransfer?.getData('text/plain')
+      const selection = chosenSpan()
+      const next = typed && selection && draftOver(doc, selection, typed)
+      if (!next) return
+      event.preventDefault()
+      open(next)
+    }
+    el.addEventListener('beforeinput', beforeInput)
+    document.addEventListener('selectionchange', noteSelection)
+    return () => {
+      el.removeEventListener('beforeinput', beforeInput)
+      document.removeEventListener('selectionchange', noteSelection)
+    }
+  }, [doc])
 
   useLayoutEffect(() => {
     const el = field.current!
     const caret = nextCaret.current ?? caretOffset(el)
     nextCaret.current = null
     const top = el.scrollTop
-    draw(el, doc, view, layer)
+    draw(el, doc, view, locked)
     if (!locked && caret !== null && document.activeElement === el) placeCaret(el, caret)
     el.scrollTop = top
-  }, [doc, view, layer, locked])
+  }, [doc, view, locked])
+
+  function noteSelection() {
+    selecting.current = window.getSelection()?.isCollapsed === false
+  }
+
+  // The accent menu on a Mac selects the letter at the caret and replaces it at
+  // once. That's typing, so one selected letter counts only if it was seen before.
+  function chosenSpan() {
+    const span = selectedSpan(field.current!)
+    return span && (selecting.current || span.end - span.start > 1) ? span : null
+  }
+
+  // Render before the next key arrives, so that it lands in the text box.
+  function open(next: Draft) {
+    flushSync(() => setDraft(next))
+  }
+
+  // Focus returns to the transcript unless it's on its way to something else.
+  function close(text?: string, next?: EventTarget | null) {
+    const { range, wording } = draft!
+    const el = field.current!
+    if (text !== undefined) reformulate(range, text)
+    if (next === null) return setDraft(null)
+    flushSync(() => setDraft(null))
+    if (next instanceof Node && next !== el && next.isConnected) return
+    el.focus({ preventScroll: true })
+    placeCaret(el, wording.end)
+  }
 
   function commit() {
     if (composing.current || locked) return
@@ -227,9 +360,9 @@ export function Review({ doc, view, intent, finished, update }: {
     const caret = caretOffset(el) ?? value.length
     // Some engines omit beforeinput ranges for a cut or a deletion. Restore
     // damaged decorations even if the underlying text didn't change.
-    const previous = passages(doc, layer).map(part => cleanText(doc, part)).join('')
+    const previous = passages(doc).map(part => cleanText(doc, part)).join('')
     if (value === previous) {
-      draw(el, doc, view, layer)
+      draw(el, doc, view, locked)
       placeCaret(el, caret)
       return
     }
@@ -237,10 +370,53 @@ export function Review({ doc, view, intent, finished, update }: {
     update(value, caret)
   }
 
-  return <div ref={field} className="manuscript review" role="textbox" lang="fr"
-    aria-label="Transcript" aria-multiline="true" aria-readonly={locked}
-    contentEditable={locked ? false : 'plaintext-only'} spellCheck={false}
-    onInput={commit}
-    onCompositionStart={() => { composing.current = true }}
-    onCompositionEnd={() => { composing.current = false; commit() }} />
+  function editAlternative(event: React.SyntheticEvent) {
+    const line = (event.target as Element).closest<HTMLElement>('.alternative[data-start]')
+    if (!line) return
+    event.preventDefault()
+    open(draftOf(doc, doc.edits.find(edit =>
+      edit.intent === 'Reformulate' && edit.start === Number(line.dataset.start))!))
+  }
+
+  // Saving redraws the text under the pointer, so find what it's on first.
+  function press(event: React.MouseEvent) {
+    const el = field.current!
+    const point = draft && document.caretPositionFromPoint(event.clientX, event.clientY)
+    if (!point || !el.contains(point.offsetNode)) return
+    const caret = textOffset(el, point.offsetNode, point.offset)
+    const line = (event.target as Element).closest<HTMLElement>('.alternative')
+    el.focus({ preventScroll: true })
+    if (point.offsetNode.isConnected) return
+    event.preventDefault()
+    placeCaret(el, caret)
+    if (line) el.querySelector<HTMLElement>(`[data-start="${line.dataset.start}"]`)?.click()
+  }
+
+  return <>
+    <div ref={field} className="manuscript review" role="textbox" lang="fr"
+      aria-label="Transcript" aria-multiline="true" aria-readonly={locked}
+      contentEditable={locked ? false : 'plaintext-only'} spellCheck={false}
+      onInput={commit}
+      onMouseDown={press}
+      onClick={editAlternative}
+      onKeyDown={e => {
+        noteSelection()
+        if (e.key === 'Enter' || e.key === ' ') editAlternative(e)
+      }}
+      onCompositionStart={() => {
+        composing.current = true
+        composedOver.current = chosenSpan()
+      }}
+      onCompositionEnd={e => {
+        composing.current = false
+        const selection = composedOver.current
+        const next = selection && draftOver(doc, selection, e.data)
+        if (!next) return commit()
+        // The composition can't be cancelled, so put back what it replaced.
+        draw(field.current!, doc, view, locked)
+        if (e.data) open(next)
+        else placeCaret(field.current!, selection.end)
+      }} />
+    {draft && <Reformulation draft={draft} field={field} close={close} />}
+  </>
 }
