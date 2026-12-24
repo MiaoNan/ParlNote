@@ -4,7 +4,7 @@
 
 ## Next steps
 
-- [ ] Remove the **Reformulate** button. During review, automatically treat an edit that replaces selected text as a reformulation. Keep the corrected wording and show the replacement as a green alternative. Selecting text alone should change nothing. During dictation, edits still fix the transcript.
+- [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Keep the corrected wording and show the replacement as a green alternative. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
 - [ ] Simplify recording controls so **Pause** and **Stop** never appear together. Keep a clear way to resume recording or move into review.
 
 ## Recommended approach
@@ -18,9 +18,9 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 1. **Input.** The Web Speech adapter asks the browser to listen to its default microphone. No separate media recorder or duplicate microphone stream is needed. The adapter owns recognition capability checks and browser callbacks. It emits status, interim text, final text and errors. A fake adapter can supply the same events in tests.
 2. **Recognition lifecycle.** The recording controller tracks user intent, run identity, active listening time and cleanup. Handle changed results from `resultIndex`, accounting for the interim tail shrinking. Deduplicate final events by session, run and result index. Identical words at separate indices are legitimate. Finish the previous run before starting another. Invalidate stale callbacks and pending setup promises on reset.
 3. **Transcript.** Store the verified document, speech source records and separate correction and reformulation layers. Edits within each layer are non-overlapping. Undo and redo reapply newer final speech results to earlier snapshots.
-4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks and reformulation labels when reading the teacher's edited text. Keep the caret in the editable wording. Never open an extra field when a selection changes.
+4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks and reformulation labels when reading the teacher's edited text. Keep the caret in the editable wording. Open the reformulation window when the teacher types over a selection, never when a selection changes.
 5. **Comparison.** Start with jsdiff's `diffWords` and French word segmentation via `Intl.Segmenter` where supported. Compare Unicode NFC copies while retaining raw text. Check apostrophes, hyphens, punctuation and spacing against the fixtures. If token boundaries fail those cases, isolate French tokenization and pass the tokens to `diffArrays`. Keep changes as text spans. Always compute them from verified and latest corrected text. Bypass diffing for reformulations.
-6. **Presentation and export.** Offer Original and Corrections. Reformulate starts from the clean corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print all or just the current question from a snapshot. Use print CSS and the browser dialog.
+6. **Presentation and export.** Offer Original and Corrections. A reformulation starts from the clean corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print all or just the current question from a snapshot. Use print CSS and the browser dialog.
 
 ### Proposed state
 
@@ -86,7 +86,7 @@ The links point to the implementations reviewed. These are design references. On
 | Automated comparison | Use [all eight fixtures](REQUIREMENTS.md#7-acceptance-examples), punctuation and Unicode variants. Assert the unchanged context and changed words. Verify that reformulation bypasses deletion markup. |
 | Automated state and history | Test empty input, baseline changes, corrections alongside reformulations, protected deletions, undo after new arrivals, Finish and Edit, independent question histories and both print scopes. |
 | Simulated recognition | Test permission denial, missing API, unavailable or downloading pack, rejected setup, changing interim results, multiple finals in one event, repeated text, repeated event, Stop with a late final, stale callbacks after reset, unexpected end, resume and clock accounting. |
-| Desktop Chrome | Use the real microphone where available. Try permission denial and recovery. Verify privacy labels before capture. Edit an earlier phrase as speech appends. Check focus, caret, selection and scroll. Undo the edit and verify later phrases remain. Stop and type in place under both teaching modes. Repeat with 1,000 sentences. |
+| Desktop Chrome | Use the real microphone where available. Try permission denial and recovery. Verify privacy labels before capture. Edit an earlier phrase as speech appends. Check focus, caret, selection and scroll. Undo the edit and verify later phrases remain. Stop, correct in place, then type over a selection to reformulate. Start one with an accent, using a dead key and the accent menu on a Mac. Repeat with 1,000 sentences. |
 | Print review | Check zero qualifying rows, one page, multiple pages, an entry taller than a page, grayscale, long titles and accented text. Print from the middle of a long transcript and check the first and last qualifying rows in each scope. Inspect print preview and the saved A4 PDF. Confirm canceling print leaves the session usable. |
 
 The example has automated unit and Chrome coverage, including simulated speech while editing and A4 print checks. Real microphone performance and language pack installation still require a device trial.
