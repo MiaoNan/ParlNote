@@ -57,6 +57,8 @@ function Workspace({ questions, index, settings, move }: {
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
   const transition = useRef<'finish' | 'print' | -1 | 1 | null>(null)
+  // The text field is open for dictation, not because the teacher chose Fix transcript.
+  const dictated = useRef(false)
   const hasText = !!doc.text.trim()
   const canPrint = hasText || questions.some((q, i) => i !== index && q.history.doc.text.trim())
   const reviewing = (review || finished) && hasText
@@ -109,12 +111,12 @@ function Workspace({ questions, index, settings, move }: {
       dispatch({ type: 'dismiss' })
       setFinished(true)
       // Finishing a dictation ends it, so Edit opens review as Stop does.
-      if (transition.current) setReview(true)
+      if (dictated.current) setReview(true)
       setView('Corrections')
     } else {
       move(action, {
         history: transcript(current, { type: 'dismiss' }), view, finished, example,
-        review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
+        review: review || (hasText && dictated.current),
         duration: elapsed(), recorded: mic.elapsed,
       }, { language: mic.language, mode: mic.mode })
     }
@@ -123,12 +125,15 @@ function Workspace({ questions, index, settings, move }: {
   useEffect(() => {
     if (mic.phase === 'Listening') {
       origin.current ??= performance.now()
+      dictated.current = true
       setReview(false)
     }
     if (mic.phase === 'Stopped') {
       const action = transition.current
       if (action !== null) leave(action)
       if (hasText && (action === null || action === 'print')) beginReview()
+      // Nothing was dictated, so what the teacher types next is not a dictation.
+      if (!hasText) dictated.current = false
       transition.current = null
     }
   }, [mic.phase])
@@ -197,7 +202,10 @@ function Workspace({ questions, index, settings, move }: {
             </div>
             <div className="sheet-actions">
               {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
-                <button className="quiet" onClick={() => setReview(false)}>Fix transcript</button>
+                <button className="quiet" onClick={() => {
+                  dictated.current = false
+                  setReview(false)
+                }}>Fix transcript</button>
                 <button aria-pressed={view !== 'Original'}
                   onMouseDown={e => e.preventDefault()} onClick={() => setView('Corrections')}>Correct</button>
               </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>

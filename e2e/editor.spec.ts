@@ -1349,6 +1349,43 @@ test('finish during recording stops listening, then edit restores teaching contr
 
 const film = "J'ai beaucoup aimé le film."
 
+test('edit returns to the text field after a recording without words', async ({ page }) => {
+  await fakeSpeech(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Stop').click()
+  await page.getByRole('textbox').fill('Je vais au marché.')
+  await button('Finish').click()
+  await button('Edit').click()
+  await expect(page.locator('textarea')).toBeEditable()
+})
+
+test('edit opens the review after an interrupted dictation, whatever happened since', async ({ page }) => {
+  await fakeSpeech(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const review = page.locator('.review')
+  const interrupt = () => page.evaluate(() => {
+    window.fake.emit(['Je vais à le marché.'])
+    window.fake.onend()
+  })
+  await interrupt()
+  await page.getByLabel('Recognition mode').selectOption('browser')
+  await button('Finish').click()
+  await button('Edit').click()
+  await expect(review).toBeEditable()
+  await button('Fix transcript').click()
+  await button('Finish').click()
+  await button('Edit').click()
+  await expect(page.locator('textarea')).toBeEditable()
+  await button('Next page').click()
+  await page.getByLabel('Recognition mode').selectOption('local')
+  await page.getByText('Start recording').click()
+  await interrupt()
+  await page.getByLabel('Recognition mode').selectOption('browser')
+  await button('Previous page').click()
+  await button('Next page').click()
+  await expect(review).toBeEditable()
+})
+
 async function reviewed(page: Page, text = 'Bonjour. ' + film + ' Et toi ?') {
   await page.goto('/')
   await page.getByRole('textbox').fill(text)

@@ -244,6 +244,14 @@ describe('continuous transcript', () => {
     expect(state.doc.text).toBe('')
   })
 
+  it('keeps a phrase heard after clearing the example when that is undone', () => {
+    let state = transcript(heard(history(), 'Un.'), { type: 'example' })
+    state = heard(transcript(state, { type: 'clear' }), 'Deux.')
+    state = transcript(state, { type: 'undo' })
+    expect(state.doc.text).toContain('Deux.')
+    expect(state.doc.speech.map(phrase => phrase.originalTranscript)).toContain('Deux.')
+  })
+
   it('stops offering undo when the history no longer reaches the feedback', () => {
     let state = history(annotate(documentText('Il vas'), { start: 3, end: 6 }, 'Correct', 'va'))
     state = transcript(state, { type: 'fix', text: 'Il va' })
