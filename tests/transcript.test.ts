@@ -15,6 +15,11 @@ const examples: [string, string, string[]][] = [
   ['Il s’est trompé.', 'Il s’est trompé.', []],
 ]
 
+// Only the handout passages that carry feedback.
+function annotated(doc: DocumentText) {
+  return handout(doc).filter(p => p.pieces.some(piece => piece.edit) || p.alternatives.length)
+}
+
 describe('French comparison', () => {
   it.each(examples)('%s', (original, corrected, expected) => {
     const parts = compare(original, corrected)
@@ -30,7 +35,7 @@ describe('French comparison', () => {
     const doc = annotate(documentText(original), { start: 0, end: original.length }, 'Reformulate', alternative)
     expect(doc.text).toBe(original)
     expect(doc.edits[0].intent).toBe('Reformulate')
-    expect(handout(doc, true)[0].alternatives[0].text).toBe(alternative)
+    expect(annotated(doc)[0].alternatives[0].text).toBe(alternative)
     expect(clean(doc)).toBe(original)
   })
 })
@@ -68,7 +73,7 @@ describe('continuous transcript', () => {
     expect(passages(state.doc)).toHaveLength(2)
     const fixed = fix(state.doc, 'Je vais à Bordeaux.\nJe suis à la gare.')
     expect(fixed.speech[0].originalTranscript).toBe(' Je vais à Paris')
-    expect(handout(fixed, true)).toHaveLength(0)
+    expect(annotated(fixed)).toHaveLength(0)
     expect(clean(fixed)).toBe(fixed.text)
   })
 
@@ -90,7 +95,7 @@ describe('continuous transcript', () => {
     const first = annotate(doc, { start, end: start + 4 }, 'Correct', 'au')
     const corrected = annotate(first, { start: 9, end: 12 }, 'Correct', 'va')
     expect(clean(corrected)).toBe('Hier, il va au marché. Tout va bien.')
-    expect(handout(corrected, true)).toHaveLength(1)
+    expect(annotated(corrected)).toHaveLength(1)
     const restored = annotate(corrected, { start, end: start + 4 }, 'Correct', 'à le')
     expect(clean(restored)).toBe('Hier, il va à le marché. Tout va bien.')
   })
@@ -109,19 +114,19 @@ describe('continuous transcript', () => {
     const original = 'Au début. Très bien. Merci. Et toi ?'
     const corrected = annotate(documentText(original), { start: 10, end: 27 }, 'Correct', 'Ça va, merci.')
     expect(clean(corrected)).toBe('Au début. Ça va, merci. Et toi ?')
-    expect(handout(corrected, true)).toHaveLength(1)
+    expect(annotated(corrected)).toHaveLength(1)
     const reformulated = annotate(documentText(original), { start: 10, end: 27 }, 'Reformulate', 'Ça va, merci.')
     expect(clean(reformulated)).toBe(original)
     expect(alternatives(reformulated)).toEqual(['Ça va, merci.'])
-    expect(handout(reformulated, true)).toHaveLength(1)
+    expect(annotated(reformulated)).toHaveLength(1)
   })
 
   it('handles empty input, manual breaks and long transcripts', () => {
-    expect(handout(documentText('   '), false)).toHaveLength(0)
+    expect(handout(documentText('   '))).toHaveLength(0)
     const text = Array.from({ length: 1000 }, (_, i) => 'Bonjour ' + i + '.').join('\n')
     const doc = documentText(text)
     expect(clean(doc)).toBe(text)
-    expect(handout(doc, false)).toHaveLength(1000)
+    expect(handout(doc)).toHaveLength(1000)
   })
 })
 
@@ -184,7 +189,7 @@ describe('independent correction and reformulation', () => {
     expect(doc.text).toBe(original)
     expect(doc.edits).toHaveLength(2)
     expect(clean(doc)).toBe(corrected)
-    const handoutText = handout(doc, true)
+    const handoutText = annotated(doc)
     expect(handoutText).toHaveLength(1)
     expect(cleanText(doc, handoutText[0])).toBe(corrected)
     expect(handoutText[0].alternatives[0].text).toBe(alternative)
@@ -204,7 +209,7 @@ describe('independent correction and reformulation', () => {
     expect(alternatives(doc)).toEqual(['Salut.'])
     const cleared = annotate(doc, doc.edits[0], 'Reformulate', '')
     expect(cleared).toEqual(baseline)
-    expect(handout(cleared, true)).toEqual([])
+    expect(annotated(cleared)).toEqual([])
   })
 })
 
