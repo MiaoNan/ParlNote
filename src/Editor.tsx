@@ -59,10 +59,17 @@ export function TranscriptField({ text, update, composing }: {
   </div>
 }
 
+// A mark on spacing alone has nothing to show. The style sheet adds a sign to it.
+function blank(text: string) {
+  return text.trim() ? '' : text.includes('\n') ? 'break' : 'blank'
+}
+
 export function Difference({ original, corrected }: { original: string; corrected: string }) {
   return <>{compare(original, corrected).map((part, i) => {
     if (!part.added && !part.removed) return part.value
     const Mark = part.added ? 'ins' : 'del'
+    const spacing = blank(part.value)
+    if (spacing) return <Mark key={i} className={spacing}>{part.value}</Mark>
     const [, start, word, end] = /^(\s*)([\s\S]*?)(\s*)$/.exec(part.value)!
     return <span key={i}>{start}<Mark>{word}</Mark>{end}</span>
   })}</>
@@ -154,18 +161,20 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, locked: boolean)
       if (!edit) {
         body.append(original)
       } else {
-        const changes = compare(original, edit.text)
-        // Keep the exact text under the caret, even for whitespace-only changes.
-        if (changes.filter(part => !part.removed).map(part => part.value).join('') !== edit.text) {
-          body.append(edit.text)
-        } else {
-          for (const part of changes) {
-            if (part.removed) body.append(mark('del', part.value, true))
-            else if (part.added) body.append(mark('ins', part.value))
-            else body.append(part.value)
+        for (const part of compare(original, edit.text)) {
+          if (!part.added && !part.removed) body.append(part.value)
+          else {
+            const node = mark(part.added ? 'ins' : 'del', part.value, part.removed)
+            node.className = blank(part.value)
+            body.append(node)
           }
         }
       }
+    }
+    // The line after a final line break shows only if something is on it.
+    const last = body.lastChild
+    if (passage.end === doc.text.length && last?.nodeName !== 'DEL' && last?.textContent?.endsWith('\n')) {
+      body.append(document.createElement('br'))
     }
     for (const alternative of passage.alternatives) {
       const line = mark('span', '', true)
@@ -187,9 +196,39 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, locked: boolean)
   root.replaceChildren(body)
 }
 
+// Wording put back as it was returns with the accents it was stored with. One
+// can be longer than the one typed, so count each letter and accent on its own.
+function settle({ value, caret }: { value: string; caret: number }, text: string) {
+  let left = value.slice(0, caret).normalize('NFD').length, position = 0
+  for (const char of text) {
+    if (left <= 0) break
+    left -= char.normalize('NFD').length
+    position += char.length
+  }
+  return position
+}
+
+// Chrome takes a mark after the caret for the end of the line. Delete would stop
+// at it, and Enter would add a second line break. Start from behind the mark.
+// At the start of the text the caret is in the editor itself, not in a text node.
+function passMarkers(event: InputEvent) {
+  const selection = window.getSelection()
+  const node = selection?.focusNode
+  if (!/Forward$|^insert(LineBreak|Paragraph)$/.test(event.inputType)
+    || !node || !selection.isCollapsed || node instanceof Text && selection.focusOffset < node.length) return false
+  const after = node instanceof Text ? (node.parentElement?.closest('ins') ?? node).nextSibling
+    : node.childNodes[selection.focusOffset]
+  let next: Node | null = after
+  while (next instanceof HTMLElement && next.matches('[data-static]')) next = next.nextSibling
+  if (!next || next === after) return false
+  selection.collapse(next.firstChild ?? next, 0)
+  return true
+}
+
 // Chrome can remove a non-editable child as one unit. A deletion whose
 // target consists solely of tracked markup must leave the document alone.
 function protectMarkers(event: InputEvent) {
+  if (passMarkers(event)) return
   if (!event.inputType.startsWith('delete')) return
   for (const target of event.getTargetRanges?.() ?? []) {
     const range = document.createRange()
@@ -305,7 +344,7 @@ export function Review({ doc, view, finished, update, reformulate }: {
   const composing = useRef(false)
   const composedOver = useRef<Span | null>(null)
   const selecting = useRef(false)
-  const nextCaret = useRef<number | null>(null)
+  const typed = useRef<{ value: string; caret: number } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const discarded = useRef(false)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -319,11 +358,15 @@ export function Review({ doc, view, finished, update, reformulate }: {
       // Chrome keeps one undo stack. Once the reformulation box has nothing left
       // to undo, it would go on to the typing here.
       if (event.inputType.startsWith('history') && document.activeElement !== el) event.preventDefault()
+      if (/^insert(LineBreak|Paragraph)$/.test(event.inputType)) return insert(event, '\n')
       if (event.inputType !== 'insertText' && event.inputType !== 'insertFromPaste') return
       const typed = event.data ?? event.dataTransfer?.getData('text/plain')
       const selection = chosenSpan()
       const next = typed && selection && draftOver(doc, selection, typed)
-      if (!next) return
+      if (!next) {
+        if (typed && event.inputType === 'insertFromPaste') insert(event, typed.replace(/\r\n?/g, '\n'))
+        return
+      }
       event.preventDefault()
       open(next)
     }
@@ -346,8 +389,9 @@ export function Review({ doc, view, finished, update, reformulate }: {
   useLayoutEffect(() => {
     if (pressed) return
     const el = field.current!
-    const caret = nextCaret.current ?? caretOffset(el)
-    nextCaret.current = null
+    const caret = typed.current
+      ? settle(typed.current, passages(doc).map(part => cleanText(doc, part)).join('')) : caretOffset(el)
+    typed.current = null
     const top = el.scrollTop
     draw(el, doc, view, locked)
     if (!locked && caret !== null && document.activeElement === el) placeCaret(el, caret)
@@ -385,6 +429,21 @@ export function Review({ doc, view, finished, update, reformulate }: {
     close()
   }
 
+  // At the very end, Chrome adds a second line break to show the first, and can
+  // lose the caret after a paste. A break over a selection can double too.
+  function insert(event: InputEvent, text: string) {
+    const el = field.current!, at = caretOffset(el)
+    const previous = passages(doc).map(part => cleanText(doc, part)).join('')
+    const { start, end } = selectedSpan(el) ?? { start: at, end: at }
+    if (start === null || end === null || start === end && end < previous.length) return
+    event.preventDefault()
+    const value = previous.slice(0, start) + text + previous.slice(end), caret = start + text.length
+    if (value === previous) return placeCaret(el, caret)
+    typed.current = { value, caret }
+    flushSync(() => update(value, caret))
+    if (end === previous.length) el.scrollTop = el.scrollHeight
+  }
+
   function commit() {
     if (composing.current || locked) return
     const el = field.current!
@@ -400,7 +459,7 @@ export function Review({ doc, view, finished, update, reformulate }: {
       placeCaret(el, caret)
       return
     }
-    nextCaret.current = caret
+    typed.current = { value, caret }
     update(value, caret)
   }
 

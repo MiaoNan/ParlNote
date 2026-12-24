@@ -29,6 +29,75 @@ describe('French comparison', () => {
     expect(cleanText(doc, passages(doc)[0]).normalize()).toBe(corrected.normalize())
   })
 
+  const decomposed = (text: string) => text.normalize('NFD')
+  const marks = (original: string, corrected: string) => compare(original, corrected)
+    .filter(p => p.added || p.removed).map(p => (p.added ? '+' : '-') + p.value)
+
+  it.each<[string, string, string[]]>([
+    ['Tu viens?', 'Tu viens ?', ['+ ']],
+    ['Tu viens ?', 'Tu viens?', ['- ']],
+    ['Tu viens?', 'Tu viens\u202f?', ['+\u202f']],
+    ['Il  dort.', 'Il dort.', ['- ']],
+    ['Tu viens?', 'Tu dors ?', ['-viens', '+dors', '+ ']],
+    ['Tu viens?', 'Tu viens demain ?', ['+ demain', '+ ']],
+    ['Tu viens demain ?', 'Tu viens?', ['- demain', '- ']],
+    ['Il va peut être venir.', 'Il va peut-être venir.', ['- ', '+-']],
+    ['Il est très-content.', 'Il est très content.', ['--', '+ ']],
+    ['Il arrive. Il dort.', 'Il arrive.\nIl dort.', ['- ', '+\n']],
+    ['Je vais au\ncinéma.', 'Je vais au cinéma.', ['-\n', '+ ']],
+    ['Je vais\nà le cinéma.', 'Je vais au cinéma.', ['-\n', '-à le', '+ ', '+au']],
+  ])('marks a change of spacing: %j to %j', (original, corrected, expected) => {
+    expect(marks(original, corrected)).toEqual(expected)
+  })
+
+  it.each<[string, string, string[]]>([
+    ['Il mange et il dort.', 'Il mange. Il dort.', ['- et il', '+. Il']],
+    ['Il mange. Il dort.', 'Il mange et il dort.', ['-. Il', '+ et il']],
+    ['Tu viens.', 'Tu viens ?', ['-.', '+ ?']],
+    ['Il va peut-être là.', 'Il va peut bien être là.', ['--', '+ bien ']],
+    ['Il est grand, beau.', 'Il est grand et beau.', ['-,', '+ et']],
+    ['Il en a, je crois.', 'Il en a 2 je crois.', ['-,', '+ 2']],
+    ['Oui, non, bon, fin.', 'Oui ! non : bon ; fin.', ['-,', '+ !', '-,', '+ :', '-,', '+ ;']],
+    ['Il vient, lui, ce soir.', 'Il vient – lui — ce soir.', ['-,', '+ –', '-,', '+ —']],
+    ['Ça coûte 50€.', 'Ça coûte 50 euros.', ['-€', '+ euros']],
+    ['Il a 50 pour cent.', 'Il a 50%.', ['- pour cent', '+%']],
+    ['Il dit "oui".', 'Il dit « oui ».', ['-"', '+« ', '-"', '+ »']],
+    ['Il arrive. Tu dors.', 'Il arrive. Elle mange. Tu dors.', ['+Elle mange. ']],
+    ["Il s'est trompé.", 'Il s’est trompé.', ["-s'est", '+s’est']],
+    [decomposed('Il a mangé à le café.'), decomposed('Il a mangé au café.'), [decomposed('-à le'), '+au']],
+    [decomposed('Il a mangé à le café.'), 'Il a mangé au café.', [decomposed('-à le'), '+au']],
+    [decomposed('Il est allé.'), decomposed('Il est allée.'), [decomposed('-allé'), decomposed('+allée')]],
+    [decomposed('Il est né hier.'), 'Il est "hier".', [decomposed('-né '), '+"', '+"']],
+  ])('leaves the spaces around changed words alone: %j to %j', (original, corrected, expected) => {
+    expect(marks(original, corrected)).toEqual(expected)
+  })
+
+  it('takes one kind of space for another', () => {
+    const doc = documentText('Tu viens à le café ?')
+    expect(teach(doc, 'Tu viens à le café\u00a0?', 19).edits).toEqual([])
+    const corrected = 'Tu viens au café\u202f?'
+    expect(marks(doc.text, corrected)).toEqual(['-à le', '+au'])
+    expect(cleanText(doc, passages(teach(doc, corrected, 11))[0])).toBe(corrected)
+  })
+
+  it('rebuilds both texts from the parts and marks every stored correction', () => {
+    let seed = 5
+    const random = (below: number) => (seed = seed * 48271 % 2147483647) % below
+    const bits = ['à', 'a\u0300', 'été', 'e\u0301te\u0301', 'le', "l'ami", 'l’ami', '-', ',', '.', '?', '«',
+      ' ', ' ', ' ', '\u00a0', '\u202f', '\n']
+    const text = () => Array.from({ length: random(9) }, () => bits[random(bits.length)])
+    const read = (value: string) => value.normalize().replace(/[\u00a0\u202f]/g, ' ')
+    for (let i = 0; i < 5000; i++) {
+      const before = text(), after = text(), original = [...before, ...text()].join('')
+      const corrected = [...before, ...after].join('')
+      const parts = compare(original, corrected)
+      expect(parts.filter(p => !p.removed).map(p => p.value).join('')).toBe(corrected)
+      expect(read(parts.filter(p => !p.added).map(p => p.value).join(''))).toBe(read(original))
+      const doc = annotate(documentText(original), { start: 0, end: original.length }, 'Correct', corrected)
+      if (original) expect(doc.edits.length > 0).toBe(parts.some(p => p.added || p.removed))
+    }
+  })
+
   it('keeps a reformulation separate from a correction', () => {
     const original = "J'ai beaucoup aimé le film."
     const alternative = "Le film m'a beaucoup plu."
@@ -185,6 +254,44 @@ describe('direct teaching edits', () => {
       expect(clean(doc)).toBe(next)
     }
   })
+
+  it.each([
+    ['Un.', ' ', 'Deux.'],
+    ['Un.', '\n', 'Deux.'],
+    ['Un.', '  ', 'Deux.'],
+    ['Un. ', ' ', 'Deux.'],
+    ['Un.\n', '\n', 'Deux.'],
+    ['Un.', '\n\n', 'Deux.'],
+    ['Tu viens', '. ', 'Oui.'],
+    ['Tu viens ', '? ', 'Oui.'],
+  ])('takes back the end of a sentence that is typed again: %j, %j, %j', (before, ending, after) => {
+    const lengths = Array.from(ending, (_, i) => i)
+    const original = documentText(before + ending + after)
+    const corrected = teach(original, 'Bon, ' + original.text, 5)
+    for (const [start, lead] of [[original, before], [corrected, 'Bon, ' + before]] as const) {
+      let doc = start
+      for (const length of [...lengths].reverse().concat(lengths.map(i => i + 1))) {
+        const typed = lead + ending.slice(0, length)
+        doc = teach(doc, typed + after, typed.length)
+        expect(clean(doc)).toBe(typed + after)
+      }
+      expect(doc).toEqual(start)
+    }
+  })
+
+  it.each([
+    ['Un. Deux.', ['Un.|Deux.', 'Un.\n|Deux.', 'Un.\nE|Deux.'], ['Un.\n', 'EDeux.']],
+    ['Un. Deux.', ['Un.|Deux.', 'Un.E|Deux.'], ['Un.', 'EDeux.']],
+    ['Un. Deux.', ['Un.|Deux.', 'Un. |.'], ['Un.', ' .']],
+    ['Un.\n\nDeux.', ['Un.\n|Deux.', 'Un.\n\n\n|Deux.'], ['', '\n\nDeux.']],
+  ])('keeps other edits after a removed space on their own sentence: %j, %j', (original, steps, expected) => {
+    let doc = documentText(original)
+    for (const step of steps) {
+      doc = teach(doc, step.replace('|', ''), step.indexOf('|'))
+      expect(clean(doc)).toBe(step.replace('|', ''))
+    }
+    expect(doc.edits.map(edit => edit.text)).toEqual(expected)
+  })
 })
 
 describe('edits on blank lines and repeated sentences', () => {
@@ -220,9 +327,11 @@ describe('edits on blank lines and repeated sentences', () => {
     expect(doc).toEqual(original)
   })
 
-  it('prints a blank line only when it gained words', () => {
+  it('prints a blank line only when it carries feedback', () => {
     const doc = documentText('A.\n\nB.')
-    expect(handout(type(doc, 'A.\n\n\nB.', 4))).toHaveLength(2)
+    expect(handout(doc)).toHaveLength(2)
+    expect(handout(type(doc, 'A.\n\n\nB.', 4))).toHaveLength(3)
+    expect(handout(type(doc, 'A.\nB.', 3))).toHaveLength(3)
     expect(handout(annotate(doc, { start: 3, end: 4 }, 'Reformulate', 'Et puis ?'))).toHaveLength(3)
   })
 

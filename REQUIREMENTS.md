@@ -65,6 +65,8 @@ Use a quiet light background, dark text, generous line spacing and subtle divide
 
 Keep teacher undo history separate from educational content. A baseline fix can be undone but never appears as a tracked mistake. Saving text equivalent to the baseline clears a redundant annotation. Do not store typing history as lesson content.
 
+Mark a change of spacing like any other addition or deletion, alone or beside changed words, on screen and in the handout. Show a space as ␣ and a line break as ↵ inside the mark. A line break removed on its own no longer breaks the line. Two cases are not changes of spacing. A space that comes with an added, removed or replaced word or punctuation mark belongs to it. One kind of space in place of another, such as a no-break space before *?*, reads the same and is never marked. When *?*, *!*, *:* or *;* gains or loses the space that French puts before it, that space has its own mark, even if the word before it changes or another of these signs replaces it. Composed and decomposed accents also read the same. Keep the exact characters of both versions. **Delete** and **Enter** beside a protected deletion act on the text behind it.
+
 ### Display modes
 
 **Original** displays the verified wording as read-only. **Corrections** shows the correction marks alongside any saved alternative, before and after **Finish**. For *Je vais à le cinéma.* corrected to *Je vais au cinéma.*, the reformulation window starts from *Je vais au cinéma.* without markup.
