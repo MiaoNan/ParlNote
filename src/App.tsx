@@ -3,7 +3,7 @@ import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight,
 import { Review, TranscriptField } from './Editor'
 import { Language, Recorder } from './Recorder'
 import { Export } from './Export'
-import { history, transcript, type History, type Intent, type View } from './transcript'
+import { history, removalNotice, transcript, type History, type Intent, type View } from './transcript'
 import { useSpeech, type SpeechSettings } from './useSpeech'
 
 type Question = {
@@ -60,6 +60,7 @@ function Workspace({ questions, index, settings, move }: {
   const transition = useRef<'finish' | -1 | 1 | null>(null)
   const hasText = !!doc.text.trim()
   const reviewing = (review || finished) && hasText
+  const notice = reviewing ? '' : removalNotice(current)
 
   function elapsed() {
     return duration.current + (origin.current === null ? 0 : performance.now() - origin.current)
@@ -84,6 +85,7 @@ function Workspace({ questions, index, settings, move }: {
   const recording = listening || mic.phase === 'Paused' || mic.phase === 'Interrupted' || mic.busy
 
   function beginReview() {
+    dispatch({ type: 'dismiss' })
     setReview(true)
     setIntent('Correct')
     setView('Corrections')
@@ -98,12 +100,14 @@ function Workspace({ questions, index, settings, move }: {
       if (!hasText) return
       duration.current = elapsed()
       origin.current = null
+      dispatch({ type: 'dismiss' })
       setFinished(true)
-      setReview(true)
+      // Finishing a dictation ends it, so Edit opens review as Stop does.
+      if (transition.current) setReview(true)
       setView('Corrections')
     } else {
       move(action, {
-        history: current, view, intent, finished, example,
+        history: transcript(current, { type: 'dismiss' }), view, intent, finished, example,
         review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
         duration: elapsed(), recorded: mic.elapsed,
       }, { language: mic.language, mode: mic.mode })
@@ -188,7 +192,10 @@ function Workspace({ questions, index, settings, move }: {
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
               {example && !finished && <button className="example" aria-label="Clear example"
-                onClick={() => update('', 0)}>Example <X size={13} /></button>}
+                onClick={() => {
+                  update('', 0)
+                  dispatch({ type: 'dismiss' })
+                }}>Example <X size={13} /></button>}
             </div>
             <div className="sheet-actions">
               {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
@@ -223,7 +230,7 @@ function Workspace({ questions, index, settings, move }: {
               {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
                 : <><span className="dot" />{finished ? 'Finished' : reviewing ? 'Review' : mic.phase}</>}
             </div>
-            {(!listening || !mic.interim) && <span className="hint">
+            {!notice && (!listening || !mic.interim) && <span className="hint">
               {finished ? 'Read-only. Choose Edit to make changes.'
                 : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct or Reformulate to edit.'
                 : intent === 'Correct' ? 'Edit in place to track corrections.' : 'Rewrite in place. Clear the alternative to remove it.'
@@ -231,6 +238,7 @@ function Workspace({ questions, index, settings, move }: {
                 : recording ? 'Edits fix the transcript. Stop to review.'
                 : 'Type or dictate, then review your text.'}
             </span>}
+            <span className="removal" aria-live="polite">{notice}</span>
           </footer>
         </section>
       </main>

@@ -11,6 +11,13 @@ export function TranscriptField({ text, update, composing }: {
   const initial = useRef(text)
   const [away, setAway] = useState(false)
 
+  function follow() {
+    const el = input.current!
+    setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
+  }
+
+  useLayoutEffect(follow, [])
+
   useLayoutEffect(() => {
     const el = input.current!
     const previous = el.value
@@ -30,16 +37,13 @@ export function TranscriptField({ text, update, composing }: {
       el.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
       el.scrollTop = scrollTop
     }
-    setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
+    follow()
   }, [text])
 
   return <div className="writing">
     <textarea ref={input} aria-label="Transcript" lang="fr" className="manuscript"
       defaultValue={initial.current} placeholder="Start recording or type French here…"
-      onScroll={e => {
-        const el = e.currentTarget
-        setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
-      }}
+      onScroll={follow}
       onCompositionStart={() => composing(true)}
       onCompositionEnd={e => {
         update(e.currentTarget.value, e.currentTarget.selectionStart)

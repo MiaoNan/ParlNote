@@ -9,10 +9,11 @@ export type DocumentText = {
   text: string
   edits: Edit[]
   speech: (Final & { offset: number })[]
+  removed: Edit[]
 }
 
 export function documentText(text = ''): DocumentText {
-  return { text, edits: [], speech: [] }
+  return { text, edits: [], speech: [], removed: [] }
 }
 
 const words = new Intl.Segmenter('fr', { granularity: 'word' })
@@ -55,18 +56,19 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
   let end = old.length
   const delta = text.length - old.length
   while (end > start && end + delta > start && old[end - 1] === text[end + delta - 1]) end--
-  const edits: Edit[] = []
+  const edits: Edit[] = [], removed = doc.removed.slice()
   for (const edit of doc.edits) {
     if (edit.end <= start) edits.push(edit)
     else if (edit.start >= end) edits.push({ ...edit, start: edit.start + delta, end: edit.end + delta })
     // A changed baseline invalidates only intersecting teaching marks.
+    else removed.push(edit)
   }
   const speech = doc.speech.map(item => {
     if (item.offset < start) return item
     const offset = item.offset < end ? start : item.offset + delta
     return { ...item, offset }
   })
-  return { text, edits, speech }
+  return { text, edits, speech, removed }
 }
 
 // Reformulations are alternatives to the corrected wording. Never include
@@ -187,7 +189,7 @@ export type Action =
   | { type: 'speech'; result: Final }
   | { type: 'fix'; text: string; caret?: number }
   | { type: 'teach'; intent: Intent; text: string; caret: number }
-  | { type: 'undo' | 'redo' | 'example' }
+  | { type: 'undo' | 'redo' | 'example' | 'dismiss' }
 
 export function history(doc = documentText()): History {
   return { doc, past: [], future: [] }
@@ -202,6 +204,10 @@ function restore(snapshot: DocumentText, current: DocumentText) {
 export function transcript(state: History, action: Action): History {
   const { doc, past, future } = state
   if (action.type === 'speech') return { ...state, doc: append(doc, action.result) }
+  if (action.type === 'dismiss') {
+    const quiet = (item: DocumentText) => ({ ...item, removed: [] })
+    return { doc: quiet(doc), past: past.map(quiet), future: future.map(quiet) }
+  }
   if (action.type === 'undo') {
     const last = past.at(-1)
     if (!last) return state
@@ -217,4 +223,21 @@ export function transcript(state: History, action: Action): History {
     : { ...exampleDocument(), speech: doc.speech }
   if (next === doc) return state
   return { doc: next, past: [...past.slice(-99), doc], future: [] }
+}
+
+// Each document carries what fixes have removed since the last dismissal, so
+// Undo and Redo also bring back the notice that belongs to that wording.
+export function removalNotice({ doc, past }: History) {
+  const { removed } = doc
+  if (!removed.length) return ''
+  const corrections = removed.filter(edit => edit.intent === 'Correct').length
+  const alternatives = removed.length - corrections
+  const names = []
+  if (corrections) names.push(corrections > 1 ? corrections + ' corrections' : 'a correction')
+  if (alternatives) names.push(alternatives > 1 ? alternatives + ' alternatives' : 'an alternative')
+  // Every keystroke is an undo step, so a long fix can outlast the history.
+  const oldest = past[0] ?? doc
+  const lost = removed.some(edit => oldest.removed.includes(edit))
+  return `Your changes removed ${names.join(' and ')}.` +
+    (lost ? '' : ` Undo restores ${removed.length > 1 ? 'them' : 'it'}.`)
 }

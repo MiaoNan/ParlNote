@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { annotate, cleanText, compare, documentText, fix, handout, history, passages, teach, transcript, type DocumentText, type History } from '../src/transcript'
+import { annotate, cleanText, compare, documentText, exampleDocument, fix, handout, history, passages, removalNotice, teach, transcript, type DocumentText, type History } from '../src/transcript'
 
 const examples: [string, string, string[]][] = [
   ['Je vais à le cinéma.', 'Je vais au cinéma.', ['-à le', '+au']],
@@ -89,6 +89,52 @@ describe('continuous transcript', () => {
     expect(state.doc.edits).toHaveLength(0)
     state = transcript(state, { type: 'undo' })
     expect(state.doc).toEqual(shifted)
+  })
+
+  it('says which feedback a fix removed until undo has restored all of it', () => {
+    function replace(state: History, from: string, to: string) {
+      const at = state.doc.text.indexOf(from)
+      const text = state.doc.text.replace(from, to)
+      return transcript(state, { type: 'fix', text, caret: at + to.length })
+    }
+    const correction = 'Your changes removed a correction. Undo restores it.'
+    let state = replace(history(exampleDocument()), 'Lyon', 'Lille')
+    expect(removalNotice(state)).toBe('')
+    state = replace(state, 'marché', 'm')
+    expect(removalNotice(state)).toBe(correction)
+    state = heard(replace(state, 'au m', 'au musée'), 'Oui.')
+    expect(removalNotice(state)).toBe(correction)
+    state = replace(state, 'aimé', 'adoré')
+    expect(removalNotice(state)).toBe('Your changes removed a correction and an alternative. Undo restores them.')
+    state = transcript(state, { type: 'undo' })
+    expect(removalNotice(state)).toBe(correction)
+    state = transcript(transcript(state, { type: 'undo' }), { type: 'undo' })
+    expect(removalNotice(state)).toBe('')
+    expect(removalNotice(transcript(state, { type: 'redo' }))).toBe(correction)
+    const cleared = transcript(state, { type: 'fix', text: '' })
+    expect(removalNotice(cleared)).toBe('Your changes removed 3 corrections and an alternative. Undo restores them.')
+  })
+
+  it('forgets a dismissed notice, also in the undo history', () => {
+    let state = history(annotate(documentText('Il vas bien.'), { start: 3, end: 6 }, 'Correct', 'va'))
+    for (const text of ['Il v bien.', 'Il va bien.']) state = transcript(state, { type: 'fix', text, caret: 5 })
+    state = transcript(state, { type: 'dismiss' })
+    expect(removalNotice(state)).toBe('')
+    state = transcript(state, { type: 'undo' })
+    expect(removalNotice(state)).toBe('')
+    expect(removalNotice(transcript(state, { type: 'redo' }))).toBe('')
+    expect(transcript(state, { type: 'undo' }).doc.edits).toHaveLength(1)
+  })
+
+  it('stops offering undo when the history no longer reaches the feedback', () => {
+    let state = history(annotate(documentText('Il vas'), { start: 3, end: 6 }, 'Correct', 'va'))
+    state = transcript(state, { type: 'fix', text: 'Il va' })
+    for (let i = 0; i < 99; i++) state = transcript(state, { type: 'fix', text: state.doc.text + 'a' })
+    expect(removalNotice(state)).toContain('Undo restores it.')
+    state = transcript(state, { type: 'fix', text: state.doc.text + '.' })
+    expect(removalNotice(state)).toBe('Your changes removed a correction.')
+    while (state.past.length) state = transcript(state, { type: 'undo' })
+    expect(removalNotice(state)).toBe('Your changes removed a correction.')
   })
 
   it('renders a multi-sentence edit once and keeps all surrounding text', () => {
