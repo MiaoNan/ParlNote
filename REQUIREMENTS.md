@@ -6,7 +6,7 @@
 
 One person opens a local React app in desktop Chrome, speaks French into their own microphone and edits earlier phrases while new ones arrive. The teacher can fix a recognition error without attributing it to the learner, show exactly which words changed in a grammar correction, or offer a more natural expression. The finished handout works in color and grayscale. The same editing and export workflow is available with typed input alone.
 
-**Critical acceptance scenario.** While recording, change a word at the beginning of the document and select it. Receive an interim update and two final results. Both new phrases must appear exactly once at the end without changing the selection, focus or scroll position. Undoing the teacher edit must keep the two phrases. Stop listening and replace a word directly in the document. Revision marks appear immediately in Corrections. Selecting text alone never opens a second field.
+**Critical acceptance scenario.** While recording, change a word at the beginning of the document and select it. Receive an interim update and two final results. Both new phrases must appear exactly once at the end without changing the selection, focus or scroll position. Undoing the teacher edit must keep the two phrases. Stop listening, delete a word in the document and type another in its place. Revision marks appear immediately in Corrections. Type over a selection. The reformulation window opens with the corrected sentence. Selecting text alone never opens it.
 
 ## 2. Boundaries
 
@@ -22,17 +22,17 @@ These are recommended defaults. The remainder of this document uses them to make
 | Question | Proposed behavior |
 | --- | --- |
 | May users opt in to a browser service that could send audio off the device? | Default to **On-device only**. Offer **Browser service** only by explicit selection with a warning. If all remote processing is forbidden, omit that option. Some machines will then have manual input only. |
-| Can the same sentence have both a correction and a reformulation? | Yes. Store them independently. Start a reformulation from the corrected wording and hide revision marks while writing. Clearing the alternative restores the corrected wording. |
+| Can the same sentence have both a correction and a reformulation? | Yes. Store them independently. Start a reformulation from the corrected wording, without revision marks. Clearing the alternative leaves the correction in place. |
 | What happens if the teacher changes an already annotated baseline? | Maintain the positions of unaffected annotations. Remove an overlapping annotation when its baseline changes, with a visible warning and undo available. |
-| What does duration measure? | Count time spent on each open, unfinished question from first listening or manual input. Include pauses and editing. Keep a separate listening timer. Sum the included question durations for the handout. |
+| What does duration measure? | Count time spent on each open, unfinished question from first listening, typing or review edit. Loading or clearing the example does not start it. Include editing and the time between recordings. Keep a separate listening timer. Sum the included question durations for the handout. |
 
 ## 4. Workspace and editing
 
 | Area | Expected interaction |
 | --- | --- |
 | Top toolbar | ParlNote, French locale, **Previous page**, question number, **Next page**, undo, redo and **Export PDF**. Session controls are deferred. |
-| Recording toolbar | **Start**, **Pause**, **Resume**, **Stop** as appropriate, listening time, recognition mode and **Original / Corrections** in review. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
-| Document | A single, directly editable text area. Keep recognition timestamps internal. Never require an edit panel, a selection dialog or a separate save step. |
+| Recording toolbar | One recording button at a time: **Stop** while starting or listening, otherwise **Resume** if the question has recorded time or **Start recording** if not. While stopping or installing a language pack, it is disabled and shows that state. Listening time, recognition mode and **Original / Corrections** in review. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
+| Document | A single, directly editable text area. Keep recognition timestamps internal. Fixes and corrections never require an edit panel, a selection dialog or a separate save step. Only a reformulation opens a floating window. |
 | Live text | Show pending speech in a subdued, read-only footer. Append only final results, with natural spacing. Preserve manual line breaks. Follow the end only while the user is there. Offer **Jump to latest** when the teacher is reading above. |
 
 Use a quiet light background, dark text, generous line spacing and subtle dividers. Reserve red and green primarily for edits. Provide visible focus, keyboard access and text labels for status and icon actions.
@@ -40,12 +40,20 @@ Use a quiet light background, dark text, generous line spacing and subtle divide
 ### Editing in place
 
 1. Start with an empty field. Allow speech, direct typing, paste and an optional example. Enter inserts a line break. No microphone is required for manual practice.
-2. During dictation and pause, all typing means **Fix transcript**. Preserve the browser's original recognition results internally. Capture edits update the verified wording immediately.
-3. **Stop** ends dictation and activates review. **Review text** does the same for manual input. Default to **Correct**. **Reformulate** applies a different intent to the sentence being edited. The teacher can type, erase or replace text at the caret in the same document. Selecting a range does not open another input or change content.
+2. During dictation and after an interruption, all typing means **Fix transcript**. Preserve the browser's original recognition results internally. Capture edits update the verified wording immediately.
+3. **Stop** ends dictation and activates review. **Review text** does the same for manual input and after an interruption. **Resume** returns to dictation. Default to **Correct**. The teacher can type, erase or replace text at the caret in the same document. Deleting or cutting a selection is also a correction. Typing or pasting over a selection starts a reformulation. Selecting a range alone does not open another input or change content.
 4. Use sentence boundaries for educational edits, independently of recognition events. One sentence can span many results. One result can contain many sentences. Changing the editing mode affects subsequent typing. Preserve the verified sentence and the edits on unrelated sentences.
-5. **Cmd/Ctrl+Z** and **Cmd/Ctrl+Shift+Z** undo and redo teacher actions. New speech preserves both later arrivals and redo history. Returning a sentence to its verified wording removes the mark. Changes remain in memory until reload or close.
-6. **Finish** stops listening and locks the question, including undo and redo. **Edit** restores the last editing mode. Both states allow reading, export and navigation.
+5. **Cmd/Ctrl+Z** and **Cmd/Ctrl+Shift+Z** undo and redo teacher actions. In the reformulation window, they apply to its text box, and a saved reformulation is one step. New speech preserves both later arrivals and redo history. Returning a sentence to its verified wording removes the mark. Changes remain in memory until reload or close.
+6. **Finish** stops listening and locks the question, including undo and redo. **Edit** returns to **Fix transcript** if the question was finished there. Otherwise, and after a dictation, it returns to **Correct**. Both states allow reading, export and navigation.
 7. **Next page** opens the next question or creates a blank question at the end. **Previous page** is disabled on Question 1. Stop listening and collect pending final results on the departing question. Preserve each question's text, annotations, undo history, timing and finished state.
+
+### Reformulation window
+
+1. The window opens with the whole corrected sentence, or every sentence the selection touches. The typed or pasted text replaces the selection, with the caret right after it. Keep the first character, including an accent typed with a dead key.
+2. **Done**, Enter, or moving focus out of the window saves. Shift+Enter adds a line break. Esc discards. Switching to another browser window keeps it open. **Finish**, **Original**, page navigation, undo and export include what was typed.
+3. Saving blank text removes the alternative. Saving the corrected wording stores nothing. A new alternative replaces one on the same sentence.
+4. Click a saved alternative, or focus it and press Enter or Space, to edit it. Alternatives are read-only in **Original** and after **Finish**.
+5. Place the window next to its sentence and inside the viewport, without moving the document. Mark the sentence while the window is open. Return focus to the document on closing.
 
 ### Three distinct intentions
 
@@ -53,13 +61,15 @@ Use a quiet light background, dark text, generous line spacing and subtle divide
 | --- | --- | --- |
 | **Fix transcript** | Update the verified text. Preserve the original recognition result internally. Resolve any existing edit as described in section 3. | If the recognizer heard *Je vais à Paris.* but the student said *Je vais à Bordeaux.*, only Bordeaux appears. The fix itself never counts as a learner error. |
 | **Correct** | Save the teacher's final wording. Compare it to the current verified text each time. | Protect red strikethroughs from deletion. Underline additions in green. A replacement shows the removed words first. Unchanged words keep normal styling. |
-| **Reformulate** | Save an alternative independently of any grammar correction. | Begin with the clean corrected sentence. Show the alternative in green with a **Reformulation** label. Clearing it restores the corrected sentence without striking through the original. |
+| **Reformulation** | Save an alternative independently of any grammar correction. | Show the alternative in green with a **Reformulation** label below the sentence. The sentence and its correction marks stay as they are, without striking through the original. |
 
 Keep teacher undo history separate from educational content. A baseline fix can be undone but never appears as a tracked mistake. Saving text equivalent to the baseline clears a redundant annotation. Do not store typing history as lesson content.
 
+Mark a change of spacing like any other addition or deletion, alone or beside changed words, on screen and in the handout. Show a space as ␣ and a line break as ↵ inside the mark. A line break removed on its own no longer breaks the line. Two cases are not changes of spacing. A space that comes with an added, removed or replaced word or punctuation mark belongs to it. One kind of space in place of another, such as a no-break space before *?*, reads the same and is never marked. When *?*, *!*, *:* or *;* gains or loses the space that French puts before it, that space has its own mark, even if the word before it changes or another of these signs replaces it. Composed and decomposed accents also read the same. Keep the exact characters of both versions. **Delete** and **Enter** beside a protected deletion act on the text behind it.
+
 ### Display modes
 
-**Original** displays the verified wording as read-only. **Corrections** opens in **Correct** by default. For *Je vais à le cinéma.* corrected to *Je vais au cinéma.*, switching to **Reformulate** displays *Je vais au cinéma.* without markup. Returning to **Correct** or selecting **Finish** shows the correction marks alongside any saved alternative.
+**Original** displays the verified wording as read-only. **Corrections** shows the correction marks alongside any saved alternative, before and after **Finish**. For *Je vais à le cinéma.* corrected to *Je vais au cinéma.*, the reformulation window starts from *Je vais au cinéma.* without markup.
 
 ## 5. Speech, privacy and recovery
 
@@ -67,17 +77,17 @@ Keep teacher undo history separate from educational content. A baseline fix can 
 - **On-device only** requires a supported `processLocally` setting and a positive local capability check for the selected locale. Use [language availability](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/available_static) with local processing required. Check dictation support where available. Set local processing before every start, including resume. If support is missing, blocked, uncertain or fails, keep the microphone off and offer retry or manual entry. Never switch to a remote service automatically.
 - For `downloadable`, offer explicit [language pack setup](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/install_static) and explain the possible download. For `downloading`, show progress status and allow rechecking. Recheck after setup. Start only when `available`. Handle `unavailable`, rejected setup and missing methods without losing content. Language pack availability on a specific machine requires runtime verification.
 - **Browser service** must say “Audio may be sent to the browser's speech service and may require internet access.” The browser chooses the processing location in this mode. Do not promise offline operation or provider retention behavior. See [MDN on recognition processing](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
-- Show starting, listening, pausing, paused, stopping, stopped, interrupted and unavailable states as applicable. Accumulate listening time only while listening. Pause and Stop request an orderly stop, accept any final results from that run until it ends and clear remaining interim text. Resume starts a fresh run in the same session. A later Start also retains earlier segments.
+- Show starting, listening, stopping, stopped, interrupted and unavailable states as applicable. Accumulate listening time only while listening. Stop requests an orderly stop, accepts any final results from that run until it ends and clears remaining interim text. Stop during starting cancels the start. Resume starts a fresh run in the same session and retains earlier segments.
 - On permission denial, missing microphone, unsupported language or browser, network error, silence timeout or unexpected end, show a specific explanation and recovery action. Preserve finalized text and drafts. Prefer explicit resume after an interruption. Avoid restart loops and repeated permission prompts. No guarantee that the browser will finalize the last words before stopping. See [Web Speech API lifecycle](https://webaudio.github.io/web-speech-api/) and [recognition errors](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionErrorEvent/error).
 - Append each nonblank final result to the continuous transcript in arrival order. A final result may be a phrase or several sentences. Repeated phrases are valid. Replace or drop interim hypotheses as the [browser results](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionEvent/results) change. Never promote an interim guess just because recording ended.
 - After an error, wait up to four seconds for the browser to end the run before another can start. If a stop fails or takes longer than four seconds, warn that the last phrase may be incomplete. Keep the warning with its question, even when finished, until the text is edited or listening starts again. If a page change caused the stop, also show it on the new page and name the question.
 
 ## 6. Print handout
 
-**Export PDF** opens a scope choice, then the browser print dialog with a reminder to select **Save as PDF**. If listening, offer to pause and wait for pending finals before taking the snapshot. Canceling export preserves the document. Resume listening only on user action.
+**Export PDF** opens the browser print dialog directly. The button's tooltip is a reminder to select **Save as PDF**. If listening, stop and wait for pending finals before taking the snapshot, then leave the question in review. The browser's own print command gives the same handout. Canceling the dialog preserves the document. Resume listening only on user action.
 
-- **Full transcript** includes every finalized passage in chronological order, even outside the current viewport. **Educational edits only** includes current corrections and reformulations. Exclude interim text and undo history. A transcript fix alone never qualifies. Explain empty selections and prevent blank exports.
-- When multiple questions exist, allow all questions or the current question only. Preserve question numbers and omit empty sections. Include title, local lesson date, duration, available speech timestamps and a short legend. Show grammar marks and a clean line labeled **Corrected** alongside any labeled reformulation. Print unchanged sentences once.
+- Include every finalized passage in chronological order, even outside the current viewport, with its current corrections and reformulations. Exclude interim text and undo history. Disable **Export PDF** while no question has text.
+- Include every question that has text. Preserve question numbers. Include title, local lesson date, duration, available speech timestamps and a short legend. Show grammar marks and a clean line labeled **Corrected** alongside any labeled reformulation. Print unchanged sentences once. A sentence shows the time of the first spoken phrase it holds words of. A sentence typed inside a phrase shows the time of that phrase. Other typed sentences and the example show none.
 - Target A4 portrait with approximately 18 mm margins, readable type, French accents, preserved line breaks and no app controls. Keep short entries together and allow oversized entries to flow across pages. Request color preservation and retain line decorations and labels in grayscale. Browser print settings can override color and paper choices. See [print styles](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries/Printing) and [color handling](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/print-color-adjust).
 
 ## 7. Acceptance examples
