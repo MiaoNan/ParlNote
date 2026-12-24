@@ -64,9 +64,9 @@ const errors: Record<string, string> = {
   'service-not-allowed': 'The selected speech service is blocked or unavailable.',
   'audio-capture': 'No microphone available. Check your input device and retry.',
   'network': 'Speech service connection lost. Check your network and retry.',
-  'no-speech': 'No speech detected. Resume when you’re ready.',
+  'no-speech': 'No speech detected. Continue when you’re ready.',
   'language-not-supported': 'This language is unavailable for the selected recognition mode.',
-  'aborted': 'Recognition was interrupted. Resume when you’re ready.',
+  'aborted': 'Recognition was interrupted. Continue when you’re ready.',
 }
 
 export async function prepareSpeech(lang: string, mode: Processing, events: Events, API = browserRecognition()) {
