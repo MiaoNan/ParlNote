@@ -179,6 +179,7 @@ test('print all and educational edits only', async ({ page }, info) => {
   await expect(page.locator('.print-only section')).toHaveCount(4)
   await expect(page.locator('.print-only .clean')).toHaveCount(3)
   await expect(page.locator('.print-only .alternative')).toHaveCount(1)
+  await expect(page.locator('.print-only')).toBeVisible()
   await expect(page.locator('.app')).toBeHidden()
 })
 
