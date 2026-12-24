@@ -19,7 +19,9 @@ const words = new Intl.Segmenter('fr', { granularity: 'word' })
 const sentences = new Intl.Segmenter('fr', { granularity: 'sentence' })
 
 export function compare(original: string, corrected: string) {
-  return diffWords(original.normalize(), corrected.normalize(), { intlSegmenter: words })
+  // On a blank line, jsdiff would strike out the line break to add the words.
+  const baseline = corrected.trim() && !original.trim() ? '' : original
+  return diffWords(baseline.normalize(), corrected.normalize(), { intlSegmenter: words })
 }
 
 export function time(ms: number) {
@@ -47,13 +49,14 @@ export function overlaps(a: Span, b: Span) {
 
 // Browser selections and JS strings both use UTF-16 offsets. The selection
 // hint disambiguates edits to repeated words, e.g. deleting the first "oui".
+// Typed text ends at the caret, so it starts its own length before it.
 export function fix(doc: DocumentText, text: string, caret = text.length): DocumentText {
   const old = doc.text
   if (text === old) return doc
-  let start = 0
-  while (start < Math.min(caret, old.length, text.length) && old[start] === text[start]) start++
-  let end = old.length
   const delta = text.length - old.length
+  let start = 0
+  while (start < Math.min(caret - Math.max(delta, 0), old.length, text.length) && old[start] === text[start]) start++
+  let end = old.length
   while (end > start && end + delta > start && old[end - 1] === text[end + delta - 1]) end--
   const edits: Edit[] = []
   for (const edit of doc.edits) {
@@ -153,10 +156,10 @@ export function teach(doc: DocumentText, text: string, intent: Intent, caret: nu
   const previous = parts.map(p => cleanText(doc, p))
   const old = previous.join('')
   if (old === text || !parts.length) return doc
-  let start = 0
-  while (start < Math.min(old.length, caret) && old[start] === text[start]) start++
-  let end = old.length
   const delta = text.length - old.length
+  let start = 0
+  while (start < Math.min(old.length, caret - Math.max(delta, 0)) && old[start] === text[start]) start++
+  let end = old.length
   while (end > start && end + delta > start && old[end - 1] === text[end + delta - 1]) end--
 
   let first = 0, left = 0
@@ -167,19 +170,21 @@ export function teach(doc: DocumentText, text: string, intent: Intent, caret: nu
   while (right < end && last + 1 < parts.length) right += previous[++last].length
   const range = { start: parts[first].start, end: parts[last].end }
   let replacement = text.slice(left, right + delta)
-  // Leave unchanged sentence separators outside the teaching mark.
-  while (range.end > range.start && replacement && /\s/.test(doc.text[range.end - 1])
+  const edits = doc.edits.filter(edit => edit.intent !== intent || !overlaps(range, edit))
+  // Leave unchanged sentence separators outside the teaching mark. Words typed
+  // on a blank line keep one, because an edit needs some text to hold on to.
+  while (range.end > range.start + 1 && replacement && /\s/.test(doc.text[range.end - 1])
     && doc.text[range.end - 1] === replacement.at(-1)) {
     range.end--
     replacement = replacement.slice(0, -1)
   }
-  return annotate(doc, range, intent, replacement)
+  return annotate({ ...doc, edits }, range, intent, replacement)
 }
 
 export function handout(doc: DocumentText, only: boolean) {
-  return passages(doc).filter(p => only
-    ? p.pieces.some(piece => piece.edit) || p.alternatives.length > 0
-    : doc.text.slice(p.start, p.end).trim())
+  return passages(doc).filter(p => p.alternatives.length > 0 || (only
+    ? p.pieces.some(piece => piece.edit)
+    : (doc.text.slice(p.start, p.end) + cleanText(doc, p)).trim()))
 }
 
 export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[] }
