@@ -628,6 +628,23 @@ test('Finish keeps the warning about a cut-off phrase until the text is edited',
   await expect(alert).toHaveCount(0)
 })
 
+test('adding or clearing the example, Undo and Redo each clear the warning', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => Object.assign(Object.getPrototypeOf(window.fake), { stop() {} }))
+  const alert = page.getByRole('alert')
+  for (const name of ['Try example', 'Clear example', 'Undo', 'Redo']) {
+    await page.evaluate(() => window.fake.emit([], 'Au'))
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await page.clock.runFor(4000)
+    await expect(alert).toContainText(incomplete)
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(alert).toHaveCount(0)
+    await record(page).click()
+    await expect(status(page)).toContainText('Listening')
+  }
+})
+
 test('a stop that fails on Finish warns about the last phrase only', async ({ page }) => {
   await fakeSpeech(page)
   const finish = page.getByRole('button', { name: 'Finish', exact: true })
@@ -675,6 +692,32 @@ test('a page change names the question whose last phrase was cut off', async ({ 
   await page.getByRole('button', { name: 'Next page' }).click()
   await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
   await expect(alert).toHaveCount(0)
+})
+
+test('a page change does not repeat a warning that was already shown', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    Object.assign(Object.getPrototypeOf(window.fake), {
+      stop() {},
+      start(this: Window['fake']) {
+        this.onerror({ error: 'not-allowed' })
+        this.onend()
+      },
+    })
+    window.fake.emit(['Bonjour.'])
+  })
+  const alert = page.getByRole('alert')
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.clock.runFor(4000)
+  await expect(alert).toContainText(incomplete)
+  await record(page).click()
+  await expect(alert).toHaveText([/^Microphone access denied/, /^Recognition did not finish in time/])
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await page.getByRole('button', { name: 'Previous page' }).click()
+  await expect(alert).toContainText(incomplete)
 })
 
 test('backspacing a middle rewrite restores its clean wording and both adjacent sentences', async ({ page }) => {

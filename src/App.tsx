@@ -63,6 +63,7 @@ function Workspace({ questions, index, settings, missed, move }: {
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
   const transition = useRef<'finish' | -1 | 1 | null>(null)
+  const shown = useRef('')
   const hasText = !!doc.text.trim()
   const reviewing = (review || finished) && hasText
 
@@ -98,6 +99,7 @@ function Workspace({ questions, index, settings, missed, move }: {
     if (recording) {
       // Wait for any final result from stop() before snapshotting this question.
       transition.current = action
+      shown.current = mic.warning
       mic.stop()
     } else if (action === 'finish') {
       if (!hasText) return
@@ -107,8 +109,8 @@ function Workspace({ questions, index, settings, missed, move }: {
       setReview(true)
       setView('Corrections')
     } else {
-      // The teacher left before the warning could appear here.
-      const warning = transition.current !== null && mic.warning ? `Question ${index + 1}: ${mic.warning}` : ''
+      // The teacher left before a new warning could appear here.
+      const warning = transition.current !== null && mic.warning !== shown.current ? `Question ${index + 1}: ${mic.warning}` : ''
       move(action, {
         history: current, view, intent, finished, example,
         review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
@@ -138,6 +140,11 @@ function Workspace({ questions, index, settings, missed, move }: {
       setExample(false)
     }
   }, [hasText])
+
+  // Every teacher edit replaces past. Speech keeps it.
+  useEffect(() => {
+    if (past !== initial.history.past) mic.dismissWarning()
+  }, [past])
 
   function update(text: string, caret: number) {
     origin.current ??= performance.now()
@@ -193,7 +200,7 @@ function Workspace({ questions, index, settings, missed, move }: {
       <main className="frame">
         <Recorder mic={mic} view={view} setView={setView} reviewing={reviewing} locked={finished} />
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
-        <section className="sheet" aria-label="French transcript" onInput={mic.dismissWarning}>
+        <section className="sheet" aria-label="French transcript">
           <div className="sheet-heading">
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
