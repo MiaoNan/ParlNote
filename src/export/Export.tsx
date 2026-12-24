@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Printer, X } from 'lucide-react'
-import { PassageText } from '../editor/Editor'
+import { PassageText } from '../comparison/PassageText'
 import { cleanText, handout, time, type DocumentText, type Passage } from '../transcript/transcript'
 import type { useSpeech } from '../speech/useSpeech'
 

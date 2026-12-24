@@ -1,5 +1,3 @@
-import { diffWords } from 'diff'
-
 export type View = 'Original' | 'Corrections'
 export type Intent = 'Correct' | 'Reformulate'
 export type Span = { start: number; end: number }
@@ -15,12 +13,7 @@ export function documentText(text = ''): DocumentText {
   return { text, edits: [], speech: [] }
 }
 
-const words = new Intl.Segmenter('fr', { granularity: 'word' })
 const sentences = new Intl.Segmenter('fr', { granularity: 'sentence' })
-
-export function compare(original: string, corrected: string) {
-  return diffWords(original.normalize(), corrected.normalize(), { intlSegmenter: words })
-}
 
 export function time(ms: number) {
   const seconds = Math.floor(ms / 1000)
