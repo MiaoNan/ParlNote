@@ -39,8 +39,8 @@ function pieces(original: string, corrected: string) {
   const [a, b] = [original, corrected].map(text => /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!.slice(1))
   const join = (side: string[], at: number) => side.splice(at, 2, side[at] + side[at + 1])
   if (a[1] && b[1]) {
-    const tight = (char = '') => /[-‑.,…()[\]'’"/]/.test(char)
-    const swapped = (at: number) => tight(a[1].at(at)) !== tight(b[1].at(at))
+    const apart = (char = '') => /[\p{L}\p{M}\p{N}?!:;«»–—]/u.test(char)
+    const swapped = (at: number) => apart(a[1].at(at)) !== apart(b[1].at(at))
     if (spaced(a[2] + b[2]) === ' ' && swapped(-1)) [a, b].forEach(side => join(side, 1))
     if (spaced(a[0] + b[0]) === ' ' && swapped(0)) [a, b].forEach(side => join(side, 0))
   } else {
@@ -227,6 +227,14 @@ export function teach(doc: DocumentText, text: string, intent: Intent, caret: nu
 
   let first = 0, left = 0
   while (first + 1 < parts.length && left + previous[first].length <= start) {
+    // A space or an end mark typed where a sentence lost its ending goes back to it.
+    if (start === end && left + previous[first].length === start && /[\s.!?…]/.test(text[start])) {
+      const own = { start: parts[first].start, end: parts[first].end }
+      const sentence = doc.text.slice(own.start, own.end)
+      if (text.slice(left, start + delta) === sentence) return annotate(doc, own, intent, sentence)
+      const [ending] = /[\s.!?…]*$/.exec(sentence)!
+      if (sentence.trim() && !previous[first].endsWith(ending)) break
+    }
     left += previous[first++].length
   }
   let last = first, right = left + previous[first].length

@@ -50,11 +50,19 @@ describe('French comparison', () => {
     ['Il mange. Il dort.', 'Il mange et il dort.', ['-. Il', '+ et il']],
     ['Tu viens.', 'Tu viens ?', ['-.', '+ ?']],
     ['Il va peut-être là.', 'Il va peut bien être là.', ['--', '+ bien ']],
+    ['Il est grand, beau.', 'Il est grand et beau.', ['-,', '+ et']],
+    ['Il en a, je crois.', 'Il en a 2 je crois.', ['-,', '+ 2']],
+    ['Oui, non, bon, fin.', 'Oui ! non : bon ; fin.', ['-,', '+ !', '-,', '+ :', '-,', '+ ;']],
+    ['Il vient, lui, ce soir.', 'Il vient – lui — ce soir.', ['-,', '+ –', '-,', '+ —']],
+    ['Ça coûte 50€.', 'Ça coûte 50 euros.', ['-€', '+ euros']],
+    ['Il a 50 pour cent.', 'Il a 50%.', ['- pour cent', '+%']],
+    ['Il dit "oui".', 'Il dit « oui ».', ['-"', '+« ', '-"', '+ »']],
     ['Il arrive. Tu dors.', 'Il arrive. Elle mange. Tu dors.', ['+Elle mange. ']],
     ["Il s'est trompé.", 'Il s’est trompé.', ["-s'est", '+s’est']],
     [decomposed('Il a mangé à le café.'), decomposed('Il a mangé au café.'), [decomposed('-à le'), '+au']],
     [decomposed('Il a mangé à le café.'), 'Il a mangé au café.', [decomposed('-à le'), '+au']],
     [decomposed('Il est allé.'), decomposed('Il est allée.'), [decomposed('-allé'), decomposed('+allée')]],
+    [decomposed('Il est né hier.'), 'Il est "hier".', [decomposed('-né '), '+"', '+"']],
   ])('leaves the spaces around changed words alone: %j to %j', (original, corrected, expected) => {
     expect(marks(original, corrected)).toEqual(expected)
   })
@@ -208,6 +216,44 @@ describe('direct teaching edits', () => {
       doc = teach(doc, next, 'Correct', next.length)
       expect(clean(doc)).toBe(next)
     }
+  })
+
+  it.each([
+    ['Un.', ' ', 'Deux.'],
+    ['Un.', '\n', 'Deux.'],
+    ['Un.', '  ', 'Deux.'],
+    ['Un. ', ' ', 'Deux.'],
+    ['Un.\n', '\n', 'Deux.'],
+    ['Un.', '\n\n', 'Deux.'],
+    ['Tu viens', '. ', 'Oui.'],
+    ['Tu viens ', '? ', 'Oui.'],
+  ])('takes back the end of a sentence that is typed again: %j, %j, %j', (before, ending, after) => {
+    const lengths = Array.from(ending, (_, i) => i)
+    const original = documentText(before + ending + after)
+    const corrected = teach(original, 'Bon, ' + original.text, 'Correct', 5)
+    for (const [start, lead] of [[original, before], [corrected, 'Bon, ' + before]] as const) {
+      let doc = start
+      for (const length of [...lengths].reverse().concat(lengths.map(i => i + 1))) {
+        const typed = lead + ending.slice(0, length)
+        doc = teach(doc, typed + after, 'Correct', typed.length)
+        expect(clean(doc)).toBe(typed + after)
+      }
+      expect(doc).toEqual(start)
+    }
+  })
+
+  it.each([
+    ['Un. Deux.', ['Un.|Deux.', 'Un.\n|Deux.', 'Un.\nE|Deux.'], ['Un.\n', 'EDeux.']],
+    ['Un. Deux.', ['Un.|Deux.', 'Un.E|Deux.'], ['Un.', 'EDeux.']],
+    ['Un. Deux.', ['Un.|Deux.', 'Un. |.'], ['Un.', ' .']],
+    ['Un.\n\nDeux.', ['Un.\n|Deux.', 'Un.\n\n\n|Deux.'], ['', '\n\nDeux.']],
+  ])('keeps other edits after a removed space on their own sentence: %j, %j', (original, steps, expected) => {
+    let doc = documentText(original)
+    for (const step of steps) {
+      doc = teach(doc, step.replace('|', ''), 'Correct', step.indexOf('|'))
+      expect(clean(doc)).toBe(step.replace('|', ''))
+    }
+    expect(doc.edits.map(edit => edit.text)).toEqual(expected)
   })
 })
 

@@ -314,6 +314,7 @@ async function reviewAt(page: Page, before: string, after: string) {
   const review = page.locator('.review')
   await review.evaluate((el, offset) => {
     el.focus()
+    el.normalize()
     getSelection()!.collapse(el.firstChild, offset)
   }, before.length)
   return review
@@ -344,24 +345,46 @@ test('a change of spacing is marked on screen and in print, and typing goes on b
   await expect(page.locator('.print-only .clean')).toHaveCount(1)
 })
 
-test('Delete and Enter reach the text behind a removed space or line break', async ({ page }) => {
-  const review = await reviewAt(page, 'Un.', ' Deux.\nTrois.')
-  const current = () => review.evaluate(el => {
+test('a space or line break typed again between two sentences leaves no mark', async ({ page }) => {
+  for (const [space, key] of [['\n', 'Enter'], [' ', 'Space']]) {
+    const review = await reviewAt(page, 'Un.' + space, 'Deux.')
+    await page.keyboard.press('Backspace')
+    await expect(review.locator('del')).toHaveCount(1)
+    await page.keyboard.press(key)
+    await expect(review.locator('del,ins')).toHaveCount(0)
+    expect(await review.textContent()).toBe('Un.' + space + 'Deux.')
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  await expect(page.locator('.print-only')).toContainText('Deux.')
+  await expect(page.locator('.print-only .clean')).toHaveCount(0)
+})
+
+// The teacher's wording, without the protected deletions.
+function current(page: Page) {
+  return page.locator('.review').evaluate(el => {
     const copy = el.cloneNode(true) as HTMLElement
     copy.querySelectorAll('[data-static]').forEach(node => node.remove())
     return copy.textContent
   })
+}
+
+test('Delete and Enter reach the text behind a removed space or line break', async ({ page }) => {
+  const review = await reviewAt(page, 'Un.', ' Deux.\nTrois.')
+  const sign = (selector: string) =>
+    review.locator(selector).evaluate(el => getComputedStyle(el, '::before').content)
   await page.keyboard.press('Delete')
   await expect(review.locator('del')).toHaveCount(1)
   await page.keyboard.press('Enter')
-  expect(await current()).toBe('Un.\nDeux.\nTrois.')
+  expect(await current(page)).toBe('Un.\nDeux.\nTrois.')
+  expect(await sign('ins')).toBe('"↵"')
   await page.keyboard.press('Backspace')
   await page.keyboard.press('Delete')
   await page.keyboard.type('d')
-  expect(await current()).toBe('Un.deux.\nTrois.')
+  expect(await current(page)).toBe('Un.deux.\nTrois.')
   await page.keyboard.press('End')
   await page.keyboard.press('Delete')
-  expect(await current()).toBe('Un.deux.Trois.')
+  expect(await current(page)).toBe('Un.deux.Trois.')
+  expect(await sign('del.break')).toBe('"↵"')
   // The removed break keeps its mark but no longer breaks the line.
   const [first, last] = await review.evaluate(el => [el.firstChild!, el.lastChild!].map(node => {
     const range = document.createRange()
@@ -369,6 +392,42 @@ test('Delete and Enter reach the text behind a removed space or line break', asy
     return range.getBoundingClientRect().top
   }))
   expect(last).toBe(first)
+})
+
+test('Delete and Enter work around red marks at the start, in a row, after an addition and with a selection', async ({ page }) => {
+  let review = await reviewAt(page, 'Hier ', 'je suis. Oui.')
+  for (const _ of 'Hier ') await page.keyboard.press('Backspace')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  expect(await current(page)).toBe('\nje suis. Oui.')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Delete')
+  expect(await current(page)).toBe('e suis. Oui.')
+
+  review = await reviewAt(page, 'Un.\n\n', 'Deux.')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await expect(review.locator('del + del')).toHaveCount(1)
+  await page.keyboard.press('Delete')
+  expect(await current(page)).toBe('Un.eux.')
+
+  review = await reviewAt(page, 'Un. ', 'Deux mots.')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('!')
+  for (const _ of 'Deux ') await page.keyboard.press('Delete')
+  await expect(review.locator('ins + del')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  expect(await current(page)).toBe('Un!\nmots.')
+
+  review = await reviewAt(page, 'Un. ', 'Deux.')
+  await page.keyboard.press('Backspace')
+  await review.evaluate(el => getSelection()!.setBaseAndExtent(el.firstChild!, 1, el.firstChild!, 3))
+  await page.keyboard.press('Delete')
+  expect(await current(page)).toBe('UDeux.')
 })
 
 test('decomposed accents keep their marks, their stored form and the caret', async ({ page }) => {
@@ -395,6 +454,19 @@ test('decomposed accents keep their marks, their stored form and the caret', asy
   expect(await review.textContent()).toBe(stored)
   await page.keyboard.type('!')
   expect(await review.textContent()).toBe(stored.replace(' aim', '! aim'))
+})
+
+test('the caret stays put when the accents on both sides go back to their stored form', async ({ page }) => {
+  const text = 'Été très aimé là-bas.'
+  const review = await reviewAt(page, text.normalize('NFD'), '')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText(text.replace('très', 'tres'))
+  await review.locator('ins').evaluate(el => getSelection()!.collapse(el.firstChild, 3))
+  await page.keyboard.press('Backspace')
+  await page.keyboard.insertText('è')
+  await expect(review.locator('del,ins')).toHaveCount(0)
+  await page.keyboard.insertText('X')
+  expect(await current(page)).toBe(text.replace('très', 'trèXs').normalize('NFD'))
 })
 
 test('finish, edit and navigate keep separate documents and undo histories', async ({ page }, info) => {

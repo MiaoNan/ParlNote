@@ -180,23 +180,31 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, intent: Intent) 
   root.replaceChildren(body)
 }
 
-// Wording put back as it was returns with the accents it was stored with. They
-// can be longer than the ones typed, so count from the end if the start changed.
+// Wording put back as it was returns with the accents it was stored with. One
+// can be longer than the one typed, so count each letter and accent on its own.
 function settle({ value, caret }: { value: string; caret: number }, text: string) {
-  return text.startsWith(value.slice(0, caret)) ? caret : caret + text.length - value.length
+  let left = value.slice(0, caret).normalize('NFD').length, position = 0
+  for (const char of text) {
+    if (left <= 0) break
+    left -= char.normalize('NFD').length
+    position += char.length
+  }
+  return position
 }
 
 // Chrome takes a mark after the caret for the end of the line. Delete would stop
 // at it, and Enter would add a second line break. Start from behind the mark.
+// At the start of the text the caret is in the editor itself, not in a text node.
 function passMarkers(event: InputEvent) {
   const selection = window.getSelection()
   const node = selection?.focusNode
   if (!/Forward$|^insert(LineBreak|Paragraph)$/.test(event.inputType)
-    || !selection?.isCollapsed || !(node instanceof Text) || selection.focusOffset < node.length) return false
-  const here = node.parentElement?.closest('ins') ?? node
-  let next = here.nextSibling
+    || !node || !selection.isCollapsed || node instanceof Text && selection.focusOffset < node.length) return false
+  const after = node instanceof Text ? (node.parentElement?.closest('ins') ?? node).nextSibling
+    : node.childNodes[selection.focusOffset]
+  let next: Node | null = after
   while (next instanceof HTMLElement && next.matches('[data-static]')) next = next.nextSibling
-  if (!next || next === here.nextSibling) return false
+  if (!next || next === after) return false
   selection.collapse(next.firstChild ?? next, 0)
   return true
 }
