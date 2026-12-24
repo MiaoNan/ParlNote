@@ -1638,10 +1638,12 @@ test('a reformulation starts the clock, and only reading one does not', async ({
   await page.clock.runFor(10_000)
   expect(await printedDuration(page)).toBe('00:00')
   await page.locator('.rewritten').click()
-  await page.keyboard.type(' Vraiment.')
+  await page.keyboard.type(' Vraiment')
+  await page.clock.runFor(5000)
+  await page.keyboard.type('.')
   await page.keyboard.press('Enter')
   await page.clock.runFor(5000)
-  expect(await printedDuration(page)).toBe('00:05')
+  expect(await printedDuration(page)).toBe('00:10')
 })
 
 test('listening time stops with listening, and duration runs until Finish and adds up', async ({ page }) => {

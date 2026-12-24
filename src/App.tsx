@@ -4,7 +4,7 @@ import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight,
 import { Review, TranscriptField } from './Editor'
 import { Language, Recorder } from './Recorder'
 import { Export } from './Export'
-import { annotate, history, transcript, type History, type View } from './transcript'
+import { history, transcript, type History, type View } from './transcript'
 import { useSpeech, type SpeechSettings } from './useSpeech'
 
 type Question = {
@@ -220,11 +220,8 @@ function Workspace({ questions, index, settings, move }: {
                   origin.current ??= performance.now()
                   dispatch({ type: 'teach', text, caret })
                 }}
-                reformulate={(range, text) => {
-                  // Closing the window without a change is not an edit.
-                  if (annotate(doc, range, 'Reformulate', text) !== doc) origin.current ??= performance.now()
-                  dispatch({ type: 'reformulate', range, text })
-                }} />
+                begin={() => { origin.current ??= performance.now() }}
+                reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />
             : <TranscriptField text={doc.text} update={update} composing={composing} />}
           <footer>
             <div className="live" role="status">
