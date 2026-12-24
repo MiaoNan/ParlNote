@@ -18,7 +18,7 @@ describe('French comparison', () => {
     const doc = annotate(documentText(original), { start: 0, end: original.length }, 'Reformulate', alternative)
     expect(doc.text).toBe(original)
     expect(doc.edits[0].intent).toBe('Reformulate')
-    expect(handout(doc, true)[0].alternatives[0].text).toBe(alternative)
+    expect(handout(doc)[0].alternatives[0].text).toBe(alternative)
     expect(cleanText(doc, passages(doc, 'Reformulate')[0])).toBe(alternative)
   })
 })

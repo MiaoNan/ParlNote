@@ -1,4 +1,5 @@
-import { AudioLines, ChevronDown, Cloud, Info, Mic, Pause, Play, ShieldCheck, Square } from 'lucide-react'
+import type { MouseEvent } from 'react'
+import { AudioLines, ChevronDown, Cloud, Info, Mic, Play, ShieldCheck, Square } from 'lucide-react'
 import { time, type View } from '../transcript/transcript'
 import type { Processing } from './speech'
 import type { useSpeech } from './useSpeech'
@@ -25,20 +26,21 @@ export function Recorder({ mic, view, setView, reviewing, locked }: {
   mic: MicState; view: View; setView: (view: View) => void; reviewing: boolean; locked: boolean
 }) {
   const listening = mic.phase === 'Listening'
-  const resume = mic.phase === 'Paused' || mic.phase === 'Interrupted'
+  const canStop = listening || mic.phase === 'Starting'
   const local = mic.mode === 'local'
   const views: View[] = ['Original', 'Corrections']
+  // The button changes under the pointer. A double click must not undo itself.
+  const once = (action: () => void) => (e: MouseEvent) => { if (e.detail < 2) action() }
   return <>
     <div className="toolbar">
       <div className="recording">
-        {listening
-          ? <button className="primary" onClick={() => mic.stop(true)}><Pause size={17} />Pause</button>
-          : <button className="primary" disabled={locked || mic.busy} onClick={() => mic.start()}>
-              {resume ? <Play size={17} /> : <Mic size={18} />}
-              {mic.busy ? mic.phase + '…' : resume ? 'Resume' : 'Start recording'}
+        {listening || mic.busy
+          ? <button className="primary" disabled={!canStop} onClick={once(mic.stop)}>
+              <Square size={14} fill="currentColor" />{canStop ? 'Stop' : mic.phase + '…'}
+            </button>
+          : <button className="primary" disabled={locked} onClick={once(mic.start)}>
+              {mic.elapsed ? <><Play size={17} />Resume</> : <><Mic size={18} />Start recording</>}
             </button>}
-        {(listening || resume || mic.phase === 'Starting') &&
-          <button className="secondary stop" onClick={() => mic.stop()} aria-label="Stop" title="Stop"><Square size={14} fill="currentColor" />Stop</button>}
         <div className="timer" aria-label="Recording time">
           <AudioLines size={19} className={listening ? 'text-indigo-600' : 'text-slate-400'} />{time(mic.elapsed)}
         </div>

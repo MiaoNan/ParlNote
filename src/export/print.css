@@ -1,7 +1,7 @@
 @page { size: A4 portrait; margin: 18mm; }
 @media print {
   :root { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; color: #111; }
-  .app, dialog { display: none !important; }
+  .app { display: none !important; }
   .print-only { display: block; font-size: 10pt; }
   .print-question h2 { font-size: 12pt; margin: 16pt 0 6pt; break-after: avoid; }
   .print-only h1 { font-size: 19pt; margin-bottom: 6pt; }
