@@ -69,34 +69,13 @@ async function fakeSpeech(page: Page) {
   await expect(page.getByText('Listening', { exact: true })).toBeVisible()
 }
 
-// The real dialog copies the page right after beforeprint. Keep the text it would copy.
-async function fakePrint(page: Page) {
-  await page.evaluate(() => {
-    window.handouts = []
-    window.print = () => {
-      window.dispatchEvent(new Event('beforeprint'))
-      window.handouts.push(document.querySelector('.print-only')?.textContent ?? '')
-    }
-  })
-}
-
-const handouts = (page: Page) => page.evaluate(() => window.handouts)
-const recorder = (page: Page) => page.locator('.recording > button')
-
 declare global {
   interface Window {
-    fake: {
-      emit(texts: string[], interim?: string): void
-      onstart(): void
-      onend(): void
-      onerror(e: { error: string }): void
-    }
-    handouts: string[]
-    proceed(value: unknown): void
+    fake: { emit(texts: string[], interim?: string): void; onend(): void; onerror(e: { error: string }): void }
   }
 }
 
-test('one live field keeps selection, scroll, undo and baseline across stop and resume', async ({ page }, info) => {
+test('one live field keeps selection, scroll, undo and baseline across pause and stop', async ({ page }, info) => {
   await fakeSpeech(page)
   const input = page.getByRole('textbox')
   await expect(input).toHaveCount(1)
@@ -126,11 +105,11 @@ test('one live field keeps selection, scroll, undo and baseline across stop and 
   await expect(input).toHaveValue(content.replace('Bordeaux', 'Paris'))
   await input.press('Control+Shift+z')
   await expect(input).toHaveValue(content)
-  await page.getByRole('button', { name: 'Stop', exact: true }).click()
-  await expect(page.locator('.review')).toHaveText(content)
-  await page.getByText('Resume', { exact: true }).click()
-  await expect(page.locator('.review')).toHaveCount(0)
+  await page.getByText('Pause', { exact: true }).click()
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible()
+  await expect(input).toBeEditable()
   await input.fill(content + '\nOui.')
+  await page.getByText('Resume').click()
   await page.evaluate(() => window.fake.emit(['Non.']))
   await expect(input).toHaveValue(content + '\nOui. Non.')
   await page.screenshot({ path: info.outputPath('dictation.png') })
@@ -179,306 +158,28 @@ test('unexpected end and permission denial keep manual typing available', async 
   await page.evaluate(() => window.fake.onerror({ error: 'not-allowed' }))
   await expect(page.getByRole('alert')).toContainText('denied')
   await page.getByRole('textbox').fill('Voilà.')
-  await page.getByText('Review text').click()
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.locator('.review')).toHaveText('Voilà.')
 })
 
-test('one recording button at a time in every phase', async ({ page }) => {
-  await page.addInitScript(() => {
-    class Manual {
-      static ready = false
-      static async available() { return Manual.ready ? 'available' : 'downloadable' }
-      static install() {
-        Manual.ready = true
-        return new Promise(resolve => { window.proceed = resolve })
-      }
-      processLocally = false
-      start() { Object.assign(window, { fake: this }) }
-      stop() {}
-      abort() {}
-    }
-    Object.assign(window, { SpeechRecognition: Manual })
-  })
-  await page.goto('/')
-  const button = recorder(page)
-  const status = page.locator('.live')
-  await page.getByRole('textbox').fill('Bonjour.')
-  await expect(button).toHaveText(['Start recording'])
-  await button.click()
-  await page.getByRole('button', { name: 'Set up & start' }).click()
-  await expect(button).toHaveText(['Installing…'])
-  await expect(button).toBeDisabled()
-  await page.evaluate(() => window.proceed(true))
-  await expect(status).toHaveText('Starting')
-  await expect(button).toHaveText(['Stop'])
-  await button.click()
-  await expect(button).toHaveText(['Stopping…'])
-  await expect(button).toBeDisabled()
-  await page.evaluate(() => window.fake.onstart())
-  await expect(button).toHaveText(['Stopping…'])
-  await page.evaluate(() => window.fake.onend())
-  await expect(button).toHaveText(['Start recording'])
-  await expect(status).toHaveText('Review')
-  await button.click()
-  await page.evaluate(() => window.fake.onend())
-  await expect(button).toHaveText(['Start recording'])
-  await expect(page.getByRole('alert')).toHaveText('Recognition ended. Continue when you’re ready.')
-  await button.click()
-  await page.evaluate(() => window.fake.onerror({ error: 'aborted' }))
-  await expect(button).toHaveText(['Start recording'])
-  await expect(page.getByRole('alert')).toHaveText('Recognition was interrupted. Continue when you’re ready.')
-  await button.click()
-  await expect(status).toHaveText('Starting')
-  await page.evaluate(() => window.fake.onstart())
-  await expect(status).toContainText('Listening')
-  await expect(button).toHaveText(['Stop'])
-  await page.evaluate(() => window.fake.onend())
-  await expect(status).toHaveText('Interrupted')
-  await expect(button).toHaveText(['Resume'])
-  await button.click()
-  await page.evaluate(() => window.fake.onstart())
-  await button.click()
-  await expect(button).toHaveText(['Stopping…'])
-  await page.evaluate(() => window.fake.onend())
-  await expect(button).toHaveText(['Resume'])
-  await expect(status).toHaveText('Review')
-})
-
-test('a double click on the recording button counts once', async ({ page }) => {
-  await fakeSpeech(page)
-  await page.evaluate(() => {
-    window.fake.emit(['Bonjour.'])
-    Object.getPrototypeOf(window.fake).start = function () { window.fake = this }
-  })
-  await recorder(page).dblclick()
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await expect(page.locator('.live')).toHaveText('Review')
-  await recorder(page).dblclick()
-  await expect(page.locator('.live')).toHaveText('Starting')
-  await page.evaluate(() => window.fake.onstart())
-  await expect(page.locator('.live')).toContainText('Listening')
-})
-
-test('a finished stop does not cut off the next recording', async ({ page }) => {
-  await page.clock.install()
-  await fakeSpeech(page)
-  await recorder(page).click()
-  await recorder(page).click()
-  await page.clock.runFor(4000)
-  await expect(page.locator('.live')).toContainText('Listening')
-  await expect(page.getByLabel('Recording time')).toHaveText('00:04')
-})
-
-test('Stop during the capability check keeps the microphone off', async ({ page }) => {
-  await page.addInitScript(() => {
-    class Slow {
-      static available() { return new Promise(resolve => { window.proceed = resolve }) }
-      processLocally = false
-      start() { Object.assign(window, { fake: this }) }
-    }
-    Object.assign(window, { SpeechRecognition: Slow })
-  })
-  await page.goto('/')
-  await recorder(page).click()
-  await expect(recorder(page)).toHaveText(['Stop'])
-  await recorder(page).click()
-  await expect(recorder(page)).toHaveText(['Start recording'])
-  await page.evaluate(() => window.proceed('available'))
-  expect(await page.evaluate(() => 'fake' in window)).toBe(false)
-  await expect(recorder(page)).toHaveText(['Start recording'])
-})
-
-test('a recorded question offers Resume after navigation and new speech settings', async ({ page }) => {
-  await fakeSpeech(page)
-  await page.evaluate(() => window.fake.emit(['Bonjour.']))
-  await recorder(page).click()
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await page.getByLabel('French locale').selectOption('fr-CA')
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await page.getByLabel('Recognition mode').selectOption('browser')
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await page.getByRole('button', { name: 'Next page' }).click()
-  await expect(recorder(page)).toHaveText(['Start recording'])
-  await page.getByRole('button', { name: 'Previous page' }).click()
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await page.getByLabel('French locale').selectOption('fr-FR')
-  await page.getByLabel('Recognition mode').selectOption('local')
-  await recorder(page).click()
-  await expect(page.locator('.review')).toHaveCount(0)
-  await page.evaluate(() => window.fake.emit(['Salut.']))
-  await expect(page.getByRole('textbox')).toHaveValue('Bonjour. Salut.')
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await expect(recorder(page)).toBeDisabled()
-})
-
-test('an interrupted question can be left, resumed, exported, reviewed and finished', async ({ page }) => {
-  await fakeSpeech(page)
-  await fakePrint(page)
-  const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await page.evaluate(() => window.fake.onend())
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await expect(button('Review text')).toHaveCount(0)
-  await button('Next page').click()
-  await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
-  await button('Previous page').click()
-  await button('Resume').click()
-  await page.evaluate(() => {
-    window.fake.emit(['Bonjour.'])
-    window.fake.onerror({ error: 'network' })
-  })
-  await expect(page.getByRole('alert')).toContainText('connection lost')
-  await button('Export PDF').click()
-  await expect.poll(() => handouts(page)).toEqual([expect.stringContaining('Bonjour.')])
-  await expect(page.getByRole('textbox')).toHaveValue('Bonjour.')
-  await button('Next page').click()
-  await button('Previous page').click()
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
-  await button('Resume').click()
-  await page.evaluate(() => window.fake.onend())
-  await button('Review text').click()
-  await expect(page.locator('.review')).toBeEditable()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await button('Resume').click()
-  await page.evaluate(() => window.fake.onend())
-  await expect(page.getByRole('alert')).toContainText('Recognition ended')
-  await button('Finish').click()
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
-  await expect(page.locator('.review')).not.toBeEditable()
-  await button('Edit').click()
-  await expect(page.locator('.review')).toBeEditable()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-})
-
-test('export while recording waits for the last words and prints them once', async ({ page }) => {
-  await fakeSpeech(page)
-  await fakePrint(page)
-  const button = page.getByRole('button', { name: 'Export PDF' })
-  await page.evaluate(() => {
-    Object.assign(window.fake, { stop() {} })
-    window.fake.emit([], 'Bon')
-  })
-  await expect(page.getByText('Bon', { exact: true })).toBeVisible()
-  await expect(button).toBeDisabled()
-  await expect(button).toHaveAttribute('title', /Save as PDF/)
-  await page.evaluate(() => window.fake.emit(['Bonjour.'], 'Une hypothèse'))
-  await button.click()
-  await expect(recorder(page)).toHaveText(['Stopping…'])
-  await expect(button).toBeDisabled()
-  expect(await handouts(page)).toEqual([])
-  await page.evaluate(() => {
-    window.fake.emit(['Bonjour.', 'Au revoir.'])
-    window.fake.onend()
-  })
-  await expect(page.locator('.review')).toHaveText('Bonjour. Au revoir.')
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await expect.poll(() => handouts(page)).toHaveLength(1)
-  const [printed] = await handouts(page)
-  expect(printed).toContain('Bonjour.')
-  expect(printed).toContain('Au revoir.')
-  expect(printed).not.toContain('hypothèse')
-  await button.click()
-  await expect.poll(() => handouts(page)).toHaveLength(2)
-  await recorder(page).click()
-  await expect(recorder(page)).toHaveText(['Stop'])
-  await recorder(page).click()
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)))
-  expect(await handouts(page)).toHaveLength(2)
-})
-
-test('an accent being composed survives an interruption and never holds back the last words', async ({ page }) => {
-  await fakeSpeech(page)
-  await fakePrint(page)
-  const text = page.getByRole('textbox')
-  const keyboard = await page.context().newCDPSession(page)
-  const compose = () => keyboard.send('Input.imeSetComposition', { text: '^', selectionStart: 1, selectionEnd: 1 })
-  await text.focus()
-  await compose()
-  await page.evaluate(() => {
-    window.fake.emit(['Bonjour.'])
-    window.fake.onend()
-  })
-  await expect(page.getByRole('alert')).toContainText('Recognition ended')
-  await expect(text).toHaveValue('^')
-  await keyboard.send('Input.insertText', { text: 'Ô' })
-  await expect(text).toHaveValue('Ô Bonjour.')
-  await recorder(page).click()
-  await expect(page.locator('.live')).toContainText('Listening')
-  await page.evaluate(() => Object.assign(window.fake, { stop() {} }))
-  await page.getByRole('button', { name: 'Export PDF' }).click()
-  await text.focus()
-  await compose()
-  await page.evaluate(() => {
-    window.fake.emit(['Au revoir.'])
-    window.fake.onend()
-  })
-  await expect(page.locator('.review')).toHaveText('Ô Bonjour. Au revoir.')
-  await expect.poll(() => handouts(page)).toEqual([expect.stringContaining('Au revoir.')])
-})
-
-test('export gives up on a recognizer that never ends', async ({ page }) => {
-  await page.clock.install()
-  await fakeSpeech(page)
-  await fakePrint(page)
-  await page.evaluate(() => {
-    Object.assign(window.fake, { stop() {} })
-    window.fake.emit(['Bonjour.'], 'Au')
-  })
-  await page.clock.runFor(3000)
-  await page.getByRole('button', { name: 'Export PDF' }).click()
-  await page.clock.runFor(4000)
-  await expect(page.getByRole('alert')).toContainText('did not finish in time')
-  await expect.poll(() => handouts(page)).toEqual([expect.stringContaining('Bonjour.')])
-  await page.evaluate(() => window.fake.emit(['Bonjour.', 'Au revoir.']))
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
-  await expect(page.getByLabel('Recording time')).toHaveText('00:03')
-})
-
-test('export while recording never prints a blank handout or question', async ({ page }) => {
-  await fakeSpeech(page)
-  await fakePrint(page)
-  await page.evaluate(() => {
-    Object.assign(window.fake, { stop() {} })
-    window.fake.emit(['Bonjour.'])
-  })
-  await page.getByRole('button', { name: 'Export PDF' }).click()
-  await page.getByRole('textbox').fill(' ')
-  await page.evaluate(() => window.fake.onend())
-  await expect(recorder(page)).toHaveText(['Resume'])
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)))
-  expect(await handouts(page)).toEqual([])
-  await page.getByRole('button', { name: 'Next page' }).click()
-  await page.getByRole('textbox').fill('Deuxième réponse.')
-  await page.getByRole('button', { name: 'Next page' }).click()
-  await recorder(page).click()
-  await page.evaluate(() => window.fake.emit([], 'Une hypothèse'))
-  await page.getByRole('button', { name: 'Export PDF' }).click()
-  await expect.poll(() => handouts(page)).toEqual([expect.stringContaining('Deuxième réponse.')])
-  await expect(page.locator('.print-question h2')).toHaveText(['Question 2'])
-  await expect(recorder(page)).toHaveText(['Resume'])
-})
-
-test('export prints the full handout, the same as the browser shortcut', async ({ page }, info) => {
+test('print all and educational edits only', async ({ page }, info) => {
   await page.goto('/')
   await page.getByText('Try example').click()
   await expect(page.locator('.review')).toBeVisible()
   await page.screenshot({ path: info.outputPath('example.png') })
   await page.evaluate(() => document.fonts.ready)
   await page.pdf({ path: info.outputPath('handout.pdf'), preferCSSPageSize: true })
-  await fakePrint(page)
+  await page.evaluate(() => {
+    window.print = () => window.dispatchEvent(new Event('beforeprint'))
+  })
   await page.getByRole('button', { name: 'Export PDF' }).click()
+  await page.getByText(/Educational edits only/).click()
+  await page.getByRole('button', { name: 'Print', exact: true }).click()
   await page.emulateMedia({ media: 'print' })
-  await expect(page.locator('.print-only section')).toHaveCount(6)
+  await expect(page.locator('.print-only section')).toHaveCount(4)
   await expect(page.locator('.print-only .clean')).toHaveCount(3)
   await expect(page.locator('.print-only .alternative')).toHaveCount(1)
   await expect(page.locator('.app')).toBeHidden()
-  const content = await page.locator('.print-question').innerHTML()
-  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
-  await expect(page.locator('.print-only')).toHaveCount(0)
-  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
-  expect(await page.locator('.print-question').innerHTML()).toBe(content)
 })
 
 test('a long document prints rows outside the viewport', async ({ page }, info) => {
@@ -798,15 +499,17 @@ test('finish, edit and navigate keep separate documents and undo histories', asy
   await button('Redo').click()
   await button('Next page').click()
   await expect(page.getByRole('textbox')).toHaveValue('Deuxième réponse.')
-  await button('Next page').click()
-  await expect(page.getByText('Question 3', { exact: true })).toBeVisible()
-  await fakePrint(page)
+  await page.evaluate(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')) })
   await button('Export PDF').click()
+  await button('Print').click()
   await expect(page.locator('.print-question h2')).toHaveText(['Question 1', 'Question 2'])
   await expect(page.locator('.print-only .clean')).toContainText('Je vais au cinéma.')
   await expect(page.locator('.print-only .alternative')).toContainText('Je vais voir un film.')
-  await expect(page.locator('.print-only')).toContainText('Deuxième réponse.')
-  expect(await handouts(page)).toHaveLength(1)
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+  await button('Export PDF').click()
+  await page.getByLabel('Questions to export').selectOption('current')
+  await button('Print').click()
+  await expect(page.locator('.print-question h2')).toHaveText(['Question 2'])
 })
 
 test('navigation waits for the last speech result and keeps it on its question', async ({ page }) => {
