@@ -18,10 +18,10 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
   const [basic, setBasic] = useState(false)
   const total = useRef(recordedMs)
   const since = useRef<number | null>(null)
-  const active = useRef<Run | null>(null)
-  const target = useRef<'Paused' | 'Stopped' | null>(null)
   const heard = useRef(false)
   const failure = useRef<string | null>(null)
+  const active = useRef<Run | null>(null)
+  const target = useRef<'Paused' | 'Stopped' | null>(null)
   const generation = useRef(0)
   const timeout = useRef<number | undefined>(undefined)
 
@@ -98,9 +98,9 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
       const run = await prepareSpeech(language, mode, {
         started() {
           if (!current() || target.current) return
+          since.current = performance.now()
           heard.current = true
           setWarning('')
-          since.current = performance.now()
           setPhase('Listening')
         },
         ended: () => { if (current()) finish() },
