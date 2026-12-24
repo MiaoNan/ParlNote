@@ -99,6 +99,7 @@ async function fakeSetup(page: Page) {
 }
 
 const status = (page: Page) => page.locator('.live')
+const record = (page: Page) => page.locator('.recording .primary')
 const incomplete = 'The last phrase may be incomplete.'
 
 test('one live field keeps selection, scroll, undo and baseline across pause and stop', async ({ page }, info) => {
@@ -571,13 +572,13 @@ test('Stop keeps a late final and warns only when the end never comes', async ({
   })
   await expect(review).toHaveText('Bonjour. Au revoir.')
   await expect(page.getByRole('alert')).toHaveCount(0)
-  await page.getByText('Start recording').click()
+  await record(page).click()
   await stop.click()
   await page.clock.runFor(4000)
   await expect(page.getByRole('alert')).toHaveText(`Recognition did not finish in time. ${incomplete} Check the end of the transcript.`)
   await page.evaluate(() => window.fake.emit(['Trop tard.']))
   await expect(review).toHaveText('Bonjour. Au revoir.')
-  await page.getByText('Start recording').click()
+  await record(page).click()
   await expect(status(page)).toContainText('Listening')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
@@ -642,7 +643,7 @@ test('a stop that fails on Finish warns about the last phrase only', async ({ pa
     if (error === 'no-speech') await expect(alert).toHaveCount(0)
     else await expect(alert).toHaveText(`Recognition stopped early. ${incomplete} Check the end of the transcript.`)
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    await page.getByText('Start recording').click()
+    await record(page).click()
     await expect(alert).toHaveCount(0)
   }
 })
