@@ -2,10 +2,17 @@ import { CornerDownRight } from 'lucide-react'
 import { compare } from './compare'
 import type { DocumentText, Passage } from '../transcript/transcript'
 
+// A mark on spacing alone has nothing to show. The style sheet adds a sign to it.
+export function blank(text: string) {
+  return text.trim() ? '' : text.includes('\n') ? 'break' : 'blank'
+}
+
 export function Difference({ original, corrected }: { original: string; corrected: string }) {
   return <>{compare(original, corrected).map((part, i) => {
     if (!part.added && !part.removed) return part.value
     const Mark = part.added ? 'ins' : 'del'
+    const spacing = blank(part.value)
+    if (spacing) return <Mark key={i} className={spacing}>{part.value}</Mark>
     const [, start, word, end] = /^(\s*)([\s\S]*?)(\s*)$/.exec(part.value)!
     return <span key={i}>{start}<Mark>{word}</Mark>{end}</span>
   })}</>

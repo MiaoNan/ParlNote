@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { PackNeeded, prepareSpeech } from '../src/speech/speech'
+import { PackNeeded, prepareSpeech, SpeechProblem } from '../src/speech/speech'
 import { events, Recognition } from './fixtures/recognition'
 
 it('never starts browser recognition when local recognition is uncertain', async () => {
@@ -9,10 +9,12 @@ it('never starts browser recognition when local recognition is uncertain', async
     API.available.mockResolvedValueOnce(status)
     if (status === 'unavailable') API.available.mockResolvedValueOnce(status)
     await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects
-      .toBeInstanceOf(status === 'downloadable' ? PackNeeded : Error)
+      .toBeInstanceOf(status === 'downloadable' ? PackNeeded : SpeechProblem)
   }
   API.available.mockRejectedValueOnce(new Error('Blocked'))
   await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects.toThrow('Blocked')
+  Object.defineProperty(service, 'processLocally', { get: () => false, set() {} })
+  await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects.toBeInstanceOf(SpeechProblem)
   expect(service.start).not.toHaveBeenCalled()
   expect(API.install).not.toHaveBeenCalled()
 })
@@ -32,4 +34,17 @@ it('separates changing interim text from final results and ignores replays', asy
   expect(callbacks.interim).toHaveBeenLastCalledWith('')
   service.onresult({ resultIndex: 0, results: [final, final] })
   expect(callbacks.final.mock.calls).toEqual([['Bonjour.'], ['Bonjour.']])
+})
+
+it('names a next step for a blocked service and an unsupported language', async () => {
+  const service = new Recognition()
+  class API extends Recognition { constructor() { super(); return service } }
+  const callbacks = events()
+  await prepareSpeech('fr-FR', 'local', callbacks, API)
+  service.onerror({ error: 'service-not-allowed' })
+  service.onerror({ error: 'language-not-supported' })
+  expect(callbacks.error.mock.calls).toEqual([
+    [expect.stringContaining('Try the other recognition mode or type the transcript.'), 'service-not-allowed'],
+    [expect.stringContaining('Try the other French locale or recognition mode, or type the transcript.'), 'language-not-supported'],
+  ])
 })

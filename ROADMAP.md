@@ -4,8 +4,8 @@
 
 ## Next steps
 
-- [ ] Remove the **Reformulate** button. During review, automatically treat an edit that replaces selected text as a reformulation. Keep the corrected wording and show the replacement as a green alternative. Selecting text alone should change nothing. During dictation, edits still fix the transcript.
-- [ ] Simplify recording controls so **Pause** and **Stop** never appear together. Keep a clear way to resume recording or move into review.
+- [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Keep the corrected wording and show the replacement as a green alternative. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
+- [x] Simplify recording controls so **Pause** and **Stop** never appear together. Keep a clear way to resume recording or move into review.
 
 ## Recommended approach
 
@@ -18,16 +18,16 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 1. **Input.** The Web Speech adapter asks the browser to listen to its default microphone. No separate media recorder or duplicate microphone stream is needed. The adapter owns recognition capability checks and browser callbacks. It emits status, interim text, final text and errors. A fake adapter can supply the same events in tests.
 2. **Recognition lifecycle.** The recording controller tracks user intent, run identity, active listening time and cleanup. Handle changed results from `resultIndex`, accounting for the interim tail shrinking. Deduplicate final events by session, run and result index. Identical words at separate indices are legitimate. Finish the previous run before starting another. Invalidate stale callbacks and pending setup promises on reset.
 3. **Transcript.** Store the verified document, speech source records and separate correction and reformulation layers. Edits within each layer are non-overlapping. Undo and redo reapply newer final speech results to earlier snapshots.
-4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks and reformulation labels when reading the teacher's edited text. Keep the caret in the editable wording. Never open an extra field when a selection changes.
-5. **Comparison.** Start with jsdiff's `diffWords` and French word segmentation via `Intl.Segmenter` where supported. Compare Unicode NFC copies while retaining raw text. Check apostrophes, hyphens, punctuation and spacing against the fixtures. If token boundaries fail those cases, isolate French tokenization and pass the tokens to `diffArrays`. Keep changes as text spans. Always compute them from verified and latest corrected text. Bypass diffing for reformulations.
-6. **Presentation and export.** Offer Original and Corrections. Reformulate starts from the clean corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print all or just the current question from a snapshot. Use print CSS and the browser dialog.
+4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks and reformulation labels when reading the teacher's edited text. Keep the caret in the editable wording. Open the reformulation window when the teacher types over a selection, never when a selection changes.
+5. **Comparison.** Split French words with `Intl.Segmenter` and align them with jsdiff's `diffArrays`. Compare Unicode NFC copies while retaining raw text. Then compare the spacing between the aligned words. Check apostrophes, hyphens, punctuation and spacing against the fixtures. Keep changes as text spans. Always compute them from verified and latest corrected text. Bypass diffing for reformulations.
+6. **Presentation and export.** Offer Original and Corrections. A reformulation starts from the clean corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print every question that has text from a snapshot. Use print CSS and the browser dialog.
 
 ### Proposed state
 
 | Record | Fields and invariants |
 | --- | --- |
 | Practice session | Stable `id`, `title`, `language`, `createdAt`, optional `startedAt`, elapsed `durationMs`, cumulative `listeningMs` and ordered `segments`. Use ISO timestamps for dates and a monotonic clock for elapsed intervals. |
-| Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working offset in the document. |
+| Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working start and end in the document. |
 | Educational edit | A start and end in verified text, the current replacement string and the teacher's intent. Compute sentence boundaries independently of microphone events. A later edit replaces only the matching intent on that passage. |
 | Transient state | Recognition instance, run identifiers, capability status, live hypotheses, focus, follow mode, display mode and undo stacks stay outside the session record. Exclude them from print data. |
 
@@ -46,12 +46,12 @@ src/
   transcript/              Document edits, reducer, history and view projections
   editor/                  Continuous input, review markup and scroll behavior
   comparison/              French word comparison and marked text rendering
-  export/                  Scope selection, print snapshot, handout and print CSS
+  export/                  Print snapshot, handout and print CSS
   styles.css               Screen styles and Tailwind entry
 tests/
   fixtures/                French examples and a simulated recognizer
   comparison.test.ts       Changed spans and French boundaries
-  transcript.test.ts       Actions, undo, projections and export filtering
+  transcript.test.ts       Actions, undo, projections and handout
   speech.test.ts           Capability checks, interim text and final results
 ```
 
@@ -64,7 +64,7 @@ The links point to the implementations reviewed. These are design references. On
 | [react-speech-recognition](https://github.com/JamesBrill/react-speech-recognition/blob/849a908a8317e7e56739d937faf51be347c631b0/src/RecognitionManager.js#L105-L187) | Its manager distinguishes intentional disconnects from continuous restarts and handles final and interim results. Keep that distinction, use explicit recovery after interruption and give each final result an independent identity. |
 | [Addpipe Web Speech demo](https://github.com/addpipe/Web-Speech-API-SpeechRecognition-Demo/blob/6ba8a89b1d5eed31ae3d479cf815fd59cbb90e6f/js/main.js#L925-L1010) and [language pack handling](https://github.com/addpipe/Web-Speech-API-SpeechRecognition-Demo/blob/6ba8a89b1d5eed31ae3d479cf815fd59cbb90e6f/js/main.js#L1280-L1322) | Restarts reset result indices. The demo tracks offsets and checks local availability. Use a fresh run ID for each start, require verified local support in local mode and omit audio storage. |
 | [Transformers.js real-time Whisper](https://github.com/huggingface/transformers.js-examples/blob/204b0948e88cd2bdc046316e78b754359653caea/realtime-whisper-webgpu/src/worker.js#L45-L141) | The worker sends progress and recognition updates to the UI. Keep provider-specific work behind an event interface. Defer model downloads, WebGPU and workers. |
-| [jsdiff word comparison](https://github.com/kpdecker/jsdiff/blob/96bd4f241cb43408913d5000b2d591c499fccad9/src/diff/word.ts#L27-L125) and [array comparison](https://github.com/kpdecker/jsdiff/blob/96bd4f241cb43408913d5000b2d591c499fccad9/src/diff/array.ts) | Word tokenization handles surrounding spaces specially and accepts a segmenter. Test changed words separately from clean text fidelity. Keep custom tokenization optional. |
+| [jsdiff word comparison](https://github.com/kpdecker/jsdiff/blob/96bd4f241cb43408913d5000b2d591c499fccad9/src/diff/word.ts#L27-L125) and [array comparison](https://github.com/kpdecker/jsdiff/blob/96bd4f241cb43408913d5000b2d591c499fccad9/src/diff/array.ts) | Word tokenization handles surrounding spaces specially and accepts a segmenter. It never reports a change of spacing, so ParlNote aligns the words itself. Test changed words separately from clean text fidelity. |
 | [Parlons français](https://github.com/choubari/parlons-francais/blob/8f68af894c9fd704cf8e90010a561bade5eb6263/src/components/CallExperience.tsx#L332-L370) | A learner's turn can carry visible feedback while conversation continues. Attach teacher edits to stable IDs, mark only the changed words and avoid unconditional scrolling. |
 | [Cambly Speaking Review](https://github.com/sydowma/cambly-speaking-review/blob/18cf69a889a036632395eec6c99037350ddeadf2/web/src/components/TranscriptPane.tsx#L21-L82) | Timestamped rows associate feedback with segment IDs. Retain the compact time gutter and place the teacher's edit directly in the row. |
 | [Rescript follow behavior](https://github.com/wassgha/rescript/blob/df133f32cded14348dd2c64bc2ad64da6ea4040d/hooks/useTranscriptPlayheadFollow.ts#L97-L155) and [text selection](https://github.com/wassgha/rescript/blob/df133f32cded14348dd2c64bc2ad64da6ea4040d/components/TranscriptTextLayer.tsx#L104-L149) | User scrolling can suspend following. Give the teacher control over returning to live text. A per-segment textarea keeps selection local without a media timeline. |
@@ -76,7 +76,7 @@ The links point to the implementations reviewed. These are design references. On
 | 1. Session and manual transcript | Set up the local toolchain, tests, workspace, clocks, manual add, edit, delete and reset. | A teacher can create a short lesson without microphone access. Empty input is rejected and deletion is reversible. |
 | 2. Teaching workflow | Implement the three edit intents, baseline review, comparison, keyboard behavior, undo, question navigation and read-only review. | All eight French examples pass. Repeated corrections compare to the verified text. Changing a baseline and undoing it restores both prior values. |
 | 3. Live dictation | Add Web Speech, local pack checks, processing disclosure, controls, event handling and scroll protection. | The critical editing scenario passes with simulated events and is exercised in desktop Chrome. A local-mode failure never starts browser-service recognition. |
-| 4. Handout | Add scope selection, snapshot and dedicated A4 print layout. | Check both scopes on a saved PDF, including page boundaries, accents, color and grayscale. No draft, control or interim content leaks into print. |
+| 4. Handout | Add the snapshot and dedicated A4 print layout. | Check a saved PDF, including page boundaries, accents, color and grayscale. No draft, control or interim content leaks into print. |
 | 5. Lesson rehearsal | Run a full lesson, including recovery and reset. Review keyboard usability, long documents and browser-specific limitations. | Record the tested Chrome version, platform, available recognition modes and remaining limitations. Run unit tests, type checking and production build. |
 
 ## Verification plan
@@ -84,9 +84,9 @@ The links point to the implementations reviewed. These are design references. On
 | Method | Checks |
 | --- | --- |
 | Automated comparison | Use [all eight fixtures](REQUIREMENTS.md#7-acceptance-examples), punctuation and Unicode variants. Assert the unchanged context and changed words. Verify that reformulation bypasses deletion markup. |
-| Automated state and history | Test empty input, baseline changes, corrections alongside reformulations, protected deletions, undo after new arrivals, Finish and Edit, independent question histories and both print scopes. |
-| Simulated recognition | Test permission denial, missing API, unavailable or downloading pack, rejected setup, changing interim results, multiple finals in one event, repeated text, repeated event, Stop with a late final, stale callbacks after reset, unexpected end, resume and clock accounting. |
-| Desktop Chrome | Use the real microphone where available. Try permission denial and recovery. Verify privacy labels before capture. Edit an earlier phrase as speech appends. Check focus, caret, selection and scroll. Undo the edit and verify later phrases remain. Stop and type in place under both teaching modes. Repeat with 1,000 sentences. |
-| Print review | Check zero qualifying rows, one page, multiple pages, an entry taller than a page, grayscale, long titles and accented text. Print from the middle of a long transcript and check the first and last qualifying rows in each scope. Inspect print preview and the saved A4 PDF. Confirm canceling print leaves the session usable. |
+| Automated state and history | Test empty input, baseline changes, corrections alongside reformulations, protected deletions, undo after new arrivals, Finish and Edit, independent question histories and the handout. |
+| Simulated recognition | Test permission denial, missing API, unavailable or downloading pack, rejected setup, changing interim results, multiple finals in one event, repeated text, repeated event, Stop and **Export PDF** with a late final, stale callbacks after reset, unexpected end, resume and clock accounting. |
+| Desktop Chrome | Use the real microphone where available. Try permission denial and recovery. Verify privacy labels before capture. Edit an earlier phrase as speech appends. Check focus, caret, selection and scroll. Undo the edit and verify later phrases remain. Stop, correct in place, then type over a selection to reformulate. Start one with an accent, using a dead key and the accent menu on a Mac. Repeat with 1,000 sentences. |
+| Print review | Check an empty question, one page, multiple pages, an entry taller than a page, grayscale, long titles and accented text. Print from the middle of a long transcript and check the first and last rows. Inspect print preview and the saved A4 PDF. Confirm canceling print leaves the session usable. |
 
 The example has automated unit and Chrome coverage, including simulated speech while editing and A4 print checks. Real microphone performance and language pack installation still require a device trial.

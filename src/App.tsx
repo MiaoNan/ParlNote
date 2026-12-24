@@ -1,26 +1,28 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Review, TranscriptField } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
 import { Export } from './export/Export'
-import { history, transcript, type History, type Intent, type View } from './transcript/transcript'
+import { history, removalNotice, transcript, type History, type View } from './transcript/transcript'
 import { useSpeech, type SpeechSettings } from './speech/useSpeech'
 
 type Question = {
   history: History
   view: View
-  intent: Intent
   review: boolean
   finished: boolean
   example: boolean
   duration: number
   recorded: number
+  warning: string
 }
 
 function blankQuestion(): Question {
   return {
-    history: history(), view: 'Corrections', intent: 'Correct', review: false,
+    history: history(), view: 'Corrections', review: false,
     finished: false, example: false, duration: 0, recorded: 0,
+    warning: '',
   }
 }
 
@@ -28,38 +30,45 @@ export default function App() {
   const [questions, setQuestions] = useState(() => [blankQuestion()])
   const [index, setIndex] = useState(0)
   const [settings, setSettings] = useState<SpeechSettings>({ language: 'fr-FR', mode: 'local' })
+  const [missed, setMissed] = useState('')
 
-  function move(step: number, snapshot: Question, preferences: SpeechSettings) {
+  function move(step: number, snapshot: Question, preferences: SpeechSettings, warning: string) {
     const next = questions.slice()
     next[index] = snapshot
     if (index + step === next.length) next.push(blankQuestion())
     setQuestions(next)
     setIndex(index + step)
     setSettings(preferences)
+    setMissed(warning)
   }
 
-  return <Workspace key={index} questions={questions} index={index} settings={settings} move={move} />
+  return <Workspace key={index} questions={questions} index={index} settings={settings} missed={missed} move={move} />
 }
 
-function Workspace({ questions, index, settings, move }: {
-  questions: Question[]; index: number; settings: SpeechSettings
-  move: (step: number, snapshot: Question, preferences: SpeechSettings) => void
+function Workspace({ questions, index, settings, missed, move }: {
+  questions: Question[]; index: number; settings: SpeechSettings; missed: string
+  move: (step: number, snapshot: Question, preferences: SpeechSettings, warning: string) => void
 }) {
   const initial = questions[index]
   const [current, dispatch] = useReducer(transcript, initial.history)
   const { doc, past, future } = current
+  const [arrival, setArrival] = useState(missed)
   const [view, setView] = useState(initial.view)
-  const [intent, setIntent] = useState(initial.intent)
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
   const [finished, setFinished] = useState(initial.finished)
-  const dialog = useRef<HTMLDialogElement>(null)
-  const origin = useRef<number | null>(initial.history.doc.text && !initial.finished ? performance.now() : null)
+  // A question with no duration was never started.
+  const origin = useRef<number | null>(initial.duration && !initial.finished ? performance.now() : null)
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
-  const transition = useRef<'finish' | -1 | 1 | null>(null)
+  const transition = useRef<'finish' | 'print' | -1 | 1 | null>(null)
+  const shown = useRef('')
+  // The text field is open for dictation, not because the teacher chose Fix transcript.
+  const dictated = useRef(false)
   const hasText = !!doc.text.trim()
+  const canPrint = hasText || questions.some((q, i) => i !== index && q.history.doc.text.trim())
   const reviewing = (review || finished) && hasText
+  const notice = removalNotice(current)
 
   function elapsed() {
     return duration.current + (origin.current === null ? 0 : performance.now() - origin.current)
@@ -77,49 +86,66 @@ function Workspace({ questions, index, settings, move }: {
     origin.current ??= performance.now()
     const result = { id: crypto.randomUUID(), originalTranscript: text, timestampMs: elapsed() }
     if (pending.current) pending.current.push(result)
-    else dispatch({ type: 'speech', result })
+    // Draw it before the next key: the field sends its whole text, so a phrase
+    // that it does not show yet would count as deleted.
+    else flushSync(() => dispatch({ type: 'speech', result }))
     setExample(false)
-  }, settings, initial.recorded)
+  }, () => composing(false), settings, initial.recorded, initial.warning)
   const listening = mic.phase === 'Listening'
-  const recording = listening || mic.phase === 'Paused' || mic.phase === 'Interrupted' || mic.busy
+  const interrupted = mic.phase === 'Interrupted'
+  const recording = listening || mic.busy
 
   function beginReview() {
+    dispatch({ type: 'dismiss' })
     setReview(true)
-    setIntent('Correct')
     setView('Corrections')
   }
 
-  function leave(action: 'finish' | -1 | 1) {
-    if (recording) {
+  function leave(action: 'finish' | 'print' | -1 | 1) {
+    if (recording || (interrupted && action !== 'print')) {
       // Wait for any final result from stop() before snapshotting this question.
+      // After an interruption there is none, but stop() clears it and opens review.
       transition.current = action
+      shown.current = mic.warning
       mic.stop()
+    } else if (action === 'print') {
+      // Export's flushSync renders nothing if the dialog opens from inside an effect.
+      if (canPrint) window.setTimeout(() => window.print())
     } else if (action === 'finish') {
       if (!hasText) return
       duration.current = elapsed()
       origin.current = null
+      dispatch({ type: 'dismiss' })
       setFinished(true)
-      setReview(true)
+      // Finishing a dictation ends it, so Edit opens review as Stop does.
+      if (dictated.current) setReview(true)
       setView('Corrections')
     } else {
+      // The teacher left before a new warning could appear here.
+      const warning = transition.current !== null && mic.warning !== shown.current ? `Question ${index + 1}: ${mic.warning}` : ''
       move(action, {
-        history: current, view, intent, finished, example,
-        review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
+        history: transcript(current, { type: 'dismiss' }), view, finished, example,
+        review: review || (hasText && dictated.current),
         duration: elapsed(), recorded: mic.elapsed,
-      }, { language: mic.language, mode: mic.mode })
+        warning: mic.warning,
+      }, { language: mic.language, mode: mic.mode, unavailable: mic.phase === 'Recognition unavailable' }, warning)
     }
   }
 
   useEffect(() => {
     if (mic.phase === 'Listening') {
       origin.current ??= performance.now()
+      dictated.current = true
       setReview(false)
+      setArrival('')
     }
     if (mic.phase === 'Stopped') {
-      if (transition.current !== null) {
-        leave(transition.current)
-        transition.current = null
-      } else if (hasText) beginReview()
+      const action = transition.current
+      if (action !== null) leave(action)
+      if (hasText && (action === null || action === 'print')) beginReview()
+      // Nothing was dictated, so what the teacher types next is not a dictation.
+      if (!hasText) dictated.current = false
+      transition.current = null
     }
   }, [mic.phase])
 
@@ -130,20 +156,31 @@ function Workspace({ questions, index, settings, move }: {
     }
   }, [hasText])
 
+  // Every teacher edit replaces past. Speech keeps it.
+  useEffect(() => {
+    if (past === initial.history.past) return
+    // Removing the notice moves the page. Wait until a click that saved the edit is over.
+    if (!document.querySelector(':active')) return mic.dismissWarning()
+    // A disabled button gets no mouseup. Neither does a menu or a dragged word.
+    const wait = new AbortController()
+    for (const type of ['mouseup', 'pointerup', 'contextmenu', 'dragend']) {
+      window.addEventListener(type, () => {
+        wait.abort()
+        mic.dismissWarning()
+      }, { signal: wait.signal })
+    }
+    return () => wait.abort()
+  }, [past])
+
   function update(text: string, caret: number) {
     origin.current ??= performance.now()
     dispatch({ type: 'fix', text, caret })
     setExample(false)
   }
 
-  function choose(next: Intent) {
-    if (view === 'Original') setView('Corrections')
-    setIntent(next)
-  }
-
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (finished || dialog.current?.open || event.isComposing) return
+      if (finished || event.isComposing) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
@@ -176,28 +213,31 @@ function Workspace({ questions, index, settings, move }: {
             <button className="icon-btn" disabled={!past.length || finished} aria-label="Undo" title="Undo (Ctrl/⌘ Z)" onClick={() => dispatch({ type: 'undo' })}><Undo2 size={19} /></button>
             <button className="icon-btn" disabled={!future.length || finished} aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" onClick={() => dispatch({ type: 'redo' })}><Redo2 size={19} /></button>
             <span className="rule mx-3" />
-            <button className="secondary" disabled={!hasText && !questions.some((q, i) => i !== index && q.history.doc.text.trim())}
-              onClick={() => dialog.current?.showModal()}><Download size={16} />Export PDF</button>
+            <button className="secondary" disabled={mic.busy || !canPrint} title="Choose Save as PDF in the print dialog"
+              onClick={() => leave('print')}><Download size={16} />Export PDF</button>
           </div>
         </div>
       </header>
       <main className="frame">
         <Recorder mic={mic} view={view} setView={setView} reviewing={reviewing} locked={finished} />
+        {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" aria-label="French transcript">
           <div className="sheet-heading">
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
               {example && !finished && <button className="example" aria-label="Clear example"
-                onClick={() => update('', 0)}>Example <X size={13} /></button>}
+                onClick={() => dispatch({ type: 'clear' })}>Example <X size={13} /></button>}
             </div>
             <div className="sheet-actions">
               {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
-                <button className="quiet" onClick={() => setReview(false)}>Fix transcript</button>
-                {(['Correct', 'Reformulate'] as const).map(option =>
-                  <button key={option} aria-pressed={view !== 'Original' && intent === option}
-                    onMouseDown={e => e.preventDefault()} onClick={() => choose(option)}>{option}</button>)}
+                <button className="quiet" onClick={() => {
+                  dictated.current = false
+                  setReview(false)
+                }}>Fix transcript</button>
+                <button aria-pressed={view !== 'Original'}
+                  onMouseDown={e => e.preventDefault()} onClick={() => setView('Corrections')}>Correct</button>
               </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>
-                : hasText ? <button className="add" onClick={beginReview}>Review text <ArrowRight size={16} /></button>
+                : hasText ? <button className="add" onClick={() => interrupted ? mic.stop() : beginReview()}>Review text <ArrowRight size={16} /></button>
                 : <button className="link" onClick={() => {
                     dispatch({ type: 'example' })
                     setExample(true)
@@ -205,7 +245,7 @@ function Workspace({ questions, index, settings, move }: {
                   }}><BookOpenText size={17} />Try example</button>)}
               {finished
                 ? <button className="secondary finish" onClick={() => {
-                    origin.current = performance.now()
+                    if (duration.current) origin.current = performance.now()
                     setFinished(false)
                     setView('Corrections')
                   }}><PencilLine size={15} />Edit</button>
@@ -215,27 +255,33 @@ function Workspace({ questions, index, settings, move }: {
             </div>
           </div>
           {reviewing
-            ? <Review doc={doc} view={view} intent={intent} finished={finished}
-                update={(text, caret) => dispatch({ type: 'teach', intent, text, caret })} />
+            ? <Review doc={doc} view={view} finished={finished}
+                update={(text, caret) => {
+                  origin.current ??= performance.now()
+                  dispatch({ type: 'teach', text, caret })
+                }}
+                begin={() => { origin.current ??= performance.now() }}
+                reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />
             : <TranscriptField text={doc.text} update={update} composing={composing} />}
           <footer>
             <div className="live" role="status">
               {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
-                : <><span className="dot" />{finished ? 'Finished' : reviewing ? 'Review' : mic.phase}</>}
+                : <><span className="dot" />{finished ? 'Finished' : reviewing && !mic.busy ? 'Review' : mic.phase}</>}
             </div>
-            {(!listening || !mic.interim) && <span className="hint">
+            {!notice && (!listening || !mic.interim) && <span className="hint">
               {finished ? 'Read-only. Choose Edit to make changes.'
-                : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct or Reformulate to edit.'
-                : intent === 'Correct' ? 'Edit in place to track corrections.' : 'Rewrite in place. Clear the alternative to remove it.'
+                : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct to edit.'
+                : 'Edit in place to correct. Select text and type to reformulate.'
                 : doc.edits.length ? 'Changing marked text clears the affected edit. Undo restores it.'
                 : recording ? 'Edits fix the transcript. Stop to review.'
                 : 'Type or dictate, then review your text.'}
             </span>}
+            <span className="removal" aria-live="polite">{notice}</span>
           </footer>
         </section>
       </main>
     </div>
     <Export pages={questions.map((q, i) => i === index ? { doc, duration: elapsed }
-      : { doc: q.history.doc, duration: () => q.duration })} index={index} mic={mic} dialog={dialog} />
+      : { doc: q.history.doc, duration: () => q.duration })} />
   </>
 }
