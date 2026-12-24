@@ -15,10 +15,6 @@ const examples: [string, string, string[]][] = [
   ['Il s’est trompé.', 'Il s’est trompé.', []],
 ]
 
-function marks(original: string, corrected: string) {
-  return compare(original, corrected).filter(p => p.added || p.removed).map(p => (p.added ? '+' : '-') + p.value)
-}
-
 describe('French comparison', () => {
   it.each(examples)('%s', (original, corrected, expected) => {
     const parts = compare(original, corrected)
@@ -29,6 +25,8 @@ describe('French comparison', () => {
   })
 
   const decomposed = (text: string) => text.normalize('NFD')
+  const marks = (original: string, corrected: string) => compare(original, corrected)
+    .filter(p => p.added || p.removed).map(p => (p.added ? '+' : '-') + p.value)
 
   it.each<[string, string, string[]]>([
     ['Tu viens?', 'Tu viens ?', ['+ ']],

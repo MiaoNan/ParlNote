@@ -52,12 +52,12 @@ Use a quiet light background, dark text, generous line spacing and subtle divide
 | Action | What changes | What the learner sees |
 | --- | --- | --- |
 | **Fix transcript** | Update the verified text. Preserve the original recognition result internally. Resolve any existing edit as described in section 3. | If the recognizer heard *Je vais à Paris.* but the student said *Je vais à Bordeaux.*, only Bordeaux appears. The fix itself never counts as a learner error. |
-| **Correct** | Save the teacher's final wording. Compare it to the current verified text each time. | Protect red strikethroughs from deletion. Underline additions in green. A replacement shows the removed words first. Unchanged words keep normal styling. **Delete** and **Enter** act on the text behind a removed word. |
+| **Correct** | Save the teacher's final wording. Compare it to the current verified text each time. | Protect red strikethroughs from deletion. Underline additions in green. A replacement shows the removed words first. Unchanged words keep normal styling. |
 | **Reformulate** | Save an alternative independently of any grammar correction. | Begin with the clean corrected sentence. Show the alternative in green with a **Reformulation** label. Clearing it restores the corrected sentence without striking through the original. |
 
 Keep teacher undo history separate from educational content. A baseline fix can be undone but never appears as a tracked mistake. Saving text equivalent to the baseline clears a redundant annotation. Do not store typing history as lesson content.
 
-Mark a change of spacing like any other addition or deletion, alone or beside changed words, on screen and in the handout. Show a space as ␣ and a line break as ↵ inside the mark. A line break removed on its own no longer breaks the line. Two cases are not changes of spacing. A space that comes with an added, removed or replaced word or punctuation mark belongs to it. One kind of space in place of another, such as a no-break space before *?*, reads the same and is never marked. Composed and decomposed accents also read the same. Keep the exact characters of both versions.
+Mark a change of spacing like any other addition or deletion, alone or beside changed words, on screen and in the handout. Show a space as ␣ and a line break as ↵ inside the mark. A line break removed on its own no longer breaks the line. Two cases are not changes of spacing. A space that comes with an added, removed or replaced word or punctuation mark belongs to it. One kind of space in place of another, such as a no-break space before *?*, reads the same and is never marked. Composed and decomposed accents also read the same. Keep the exact characters of both versions. **Delete** and **Enter** beside a protected deletion act on the text behind it.
 
 ### Display modes
 

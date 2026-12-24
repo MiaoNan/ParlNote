@@ -180,6 +180,12 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, intent: Intent) 
   root.replaceChildren(body)
 }
 
+// Wording put back as it was returns with the accents it was stored with. They
+// can be longer than the ones typed, so count from the end if the start changed.
+function settle({ value, caret }: { value: string; caret: number }, text: string) {
+  return text.startsWith(value.slice(0, caret)) ? caret : caret + text.length - value.length
+}
+
 // Chrome takes a mark after the caret for the end of the line. Delete would stop
 // at it, and Enter would add a second line break. Start from behind the mark.
 function passMarkers(event: InputEvent) {
@@ -210,12 +216,6 @@ function protectMarkers(event: InputEvent) {
       return
     }
   }
-}
-
-// Wording put back as it was returns with the accents it was stored with. They
-// can be longer than the ones typed, so count from the end if the start changed.
-function settle({ value, caret }: { value: string; caret: number }, text: string) {
-  return text.startsWith(value.slice(0, caret)) ? caret : caret + text.length - value.length
 }
 
 export function Review({ doc, view, intent, finished, update }: {
