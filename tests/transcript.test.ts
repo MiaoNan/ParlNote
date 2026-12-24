@@ -243,6 +243,18 @@ describe('typing over a selection', () => {
     expect(typeOver(doc, '\n\n', '-')).toBeNull()
   })
 
+  it('opens without the line break that a correction ends in', () => {
+    const doc = teach(documentText('A bon. Oui.'), 'A bon.\n Oui.', 7)
+    expect(typeOver(doc, 'A ', 'Zut')!.text).toBe('Zutbon.')
+  })
+
+  it('stores nothing for the corrected wording of a sentence that has grown', () => {
+    const saved = reformulate(documentText('Je vais au cinéma.'), 'vais', 'me rends')
+    const grown = fix(saved, 'Hier Je vais au cinéma.', 5)
+    const { range } = draftOf(grown, grown.edits[0])
+    expect(annotate(grown, range, 'Reformulate', 'Hier Je vais au cinéma.').edits).toEqual([])
+  })
+
   it('finds the sentence when a correction before it changed the length', () => {
     const shorter = teach(documentText('Je vais à le cinéma. Et toi ?'), 'Je vais au cinéma. Et toi ?', 10)
     const { range, wording, text } = typeOver(shorter, 'toi', 'vous')!

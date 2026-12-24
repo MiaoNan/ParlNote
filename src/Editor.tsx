@@ -256,11 +256,15 @@ function Reformulation({ draft, field, input, close, cancel }: {
     resized.observe(field.current!)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
+    // Printing from the browser does not move focus, so Export asks for the text.
+    const save = () => close()
+    window.addEventListener('savedraft', save)
     return () => {
       resized.disconnect()
       CSS.highlights.delete('reformulating')
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
+      window.removeEventListener('savedraft', save)
     }
   }, [])
 
@@ -275,8 +279,6 @@ function Reformulation({ draft, field, input, close, cancel }: {
     onKeyDown={e => {
       e.stopPropagation() // Undo in the box is its own, not the lesson's.
       if (e.key === 'Escape' && !e.nativeEvent.isComposing) cancel()
-      // The print shortcut opens the browser's dialog without moving focus.
-      if (e.key.toLowerCase() === 'p' && (e.metaKey || e.ctrlKey)) close()
     }}>
     <span className="alt-label">Reformulation</span>
     <textarea ref={input} aria-label="Reformulation text" lang="fr" spellCheck={false}

@@ -88,7 +88,8 @@ export function annotate(doc: DocumentText, range: Span, intent: Intent, text: s
   if (!baseline) return doc
   if (intent === 'Reformulate') {
     text = text.trim()
-    baseline = correctedRange(doc, range).trim()
+    // The sentence can have grown past the range of its alternative.
+    baseline = passages(doc).filter(part => overlaps(part, range)).map(part => cleanText(doc, part)).join('').trim()
   }
   const cleared = intent === 'Reformulate' && !text
   const added = cleared || text.normalize() === baseline.normalize() ? [] : [{ start, end, intent, text }]
@@ -207,7 +208,7 @@ export function draftOver(doc: DocumentText, selection: Span, typed: string): Dr
   if (!touched.length) return null
   const wording = { start: touched[0].start, end: touched.at(-1)!.end }
   const range = { start: touched[0].passage.start, end: touched.at(-1)!.passage.end }
-  const corrected = trimSeparators(doc, range, correctedRange(doc, range))
+  const corrected = trimSeparators(doc, range, correctedRange(doc, range)).trimEnd()
   const before = corrected.slice(0, Math.max(0, selection.start - wording.start))
     + typed.replace(/\r\n?/g, '\n')
   const after = corrected.slice(Math.min(selection.end, wording.end) - wording.start)

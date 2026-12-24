@@ -1096,7 +1096,7 @@ test('leaving the review with the window open keeps what was typed', async ({ pa
   await expect(printed).toContainText("J'ai filmé le film.")
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
   await write('fini')
-  await page.keyboard.press('Control+p')
+  // The browser's own print command moves no focus.
   await page.evaluate(() => window.print())
   await expect(printed).toContainText("J'ai fini le film.")
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
