@@ -15,12 +15,14 @@ type Question = {
   example: boolean
   duration: number
   recorded: number
+  warning: string
 }
 
 function blankQuestion(): Question {
   return {
     history: history(), view: 'Corrections', review: false,
     finished: false, example: false, duration: 0, recorded: 0,
+    warning: '',
   }
 }
 
@@ -28,26 +30,29 @@ export default function App() {
   const [questions, setQuestions] = useState(() => [blankQuestion()])
   const [index, setIndex] = useState(0)
   const [settings, setSettings] = useState<SpeechSettings>({ language: 'fr-FR', mode: 'local' })
+  const [missed, setMissed] = useState('')
 
-  function move(step: number, snapshot: Question, preferences: SpeechSettings) {
+  function move(step: number, snapshot: Question, preferences: SpeechSettings, warning: string) {
     const next = questions.slice()
     next[index] = snapshot
     if (index + step === next.length) next.push(blankQuestion())
     setQuestions(next)
     setIndex(index + step)
     setSettings(preferences)
+    setMissed(warning)
   }
 
-  return <Workspace key={index} questions={questions} index={index} settings={settings} move={move} />
+  return <Workspace key={index} questions={questions} index={index} settings={settings} missed={missed} move={move} />
 }
 
-function Workspace({ questions, index, settings, move }: {
-  questions: Question[]; index: number; settings: SpeechSettings
-  move: (step: number, snapshot: Question, preferences: SpeechSettings) => void
+function Workspace({ questions, index, settings, missed, move }: {
+  questions: Question[]; index: number; settings: SpeechSettings; missed: string
+  move: (step: number, snapshot: Question, preferences: SpeechSettings, warning: string) => void
 }) {
   const initial = questions[index]
   const [current, dispatch] = useReducer(transcript, initial.history)
   const { doc, past, future } = current
+  const [arrival, setArrival] = useState(missed)
   const [view, setView] = useState(initial.view)
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
@@ -57,6 +62,7 @@ function Workspace({ questions, index, settings, move }: {
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
   const transition = useRef<'finish' | 'print' | -1 | 1 | null>(null)
+  const shown = useRef('')
   // The text field is open for dictation, not because the teacher chose Fix transcript.
   const dictated = useRef(false)
   const hasText = !!doc.text.trim()
@@ -84,7 +90,7 @@ function Workspace({ questions, index, settings, move }: {
     // that it does not show yet would count as deleted.
     else flushSync(() => dispatch({ type: 'speech', result }))
     setExample(false)
-  }, () => composing(false), settings, initial.recorded)
+  }, () => composing(false), settings, initial.recorded, initial.warning)
   const listening = mic.phase === 'Listening'
   const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
@@ -100,6 +106,7 @@ function Workspace({ questions, index, settings, move }: {
       // Wait for any final result from stop() before snapshotting this question.
       // After an interruption there is none, but stop() clears it and opens review.
       transition.current = action
+      shown.current = mic.warning
       mic.stop()
     } else if (action === 'print') {
       // Export's flushSync renders nothing if the dialog opens from inside an effect.
@@ -114,11 +121,14 @@ function Workspace({ questions, index, settings, move }: {
       if (dictated.current) setReview(true)
       setView('Corrections')
     } else {
+      // The teacher left before a new warning could appear here.
+      const warning = transition.current !== null && mic.warning !== shown.current ? `Question ${index + 1}: ${mic.warning}` : ''
       move(action, {
         history: transcript(current, { type: 'dismiss' }), view, finished, example,
         review: review || (hasText && dictated.current),
         duration: elapsed(), recorded: mic.elapsed,
-      }, { language: mic.language, mode: mic.mode })
+        warning: mic.warning,
+      }, { language: mic.language, mode: mic.mode, unavailable: mic.phase === 'Recognition unavailable' }, warning)
     }
   }
 
@@ -127,6 +137,7 @@ function Workspace({ questions, index, settings, move }: {
       origin.current ??= performance.now()
       dictated.current = true
       setReview(false)
+      setArrival('')
     }
     if (mic.phase === 'Stopped') {
       const action = transition.current
@@ -144,6 +155,22 @@ function Workspace({ questions, index, settings, move }: {
       setExample(false)
     }
   }, [hasText])
+
+  // Every teacher edit replaces past. Speech keeps it.
+  useEffect(() => {
+    if (past === initial.history.past) return
+    // Removing the notice moves the page. Wait until a click that saved the edit is over.
+    if (!document.querySelector(':active')) return mic.dismissWarning()
+    // A disabled button gets no mouseup. Neither does a menu or a dragged word.
+    const wait = new AbortController()
+    for (const type of ['mouseup', 'pointerup', 'contextmenu', 'dragend']) {
+      window.addEventListener(type, () => {
+        wait.abort()
+        mic.dismissWarning()
+      }, { signal: wait.signal })
+    }
+    return () => wait.abort()
+  }, [past])
 
   function update(text: string, caret: number) {
     origin.current ??= performance.now()
@@ -193,6 +220,7 @@ function Workspace({ questions, index, settings, move }: {
       </header>
       <main className="frame">
         <Recorder mic={mic} view={view} setView={setView} reviewing={reviewing} locked={finished} />
+        {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" aria-label="French transcript">
           <div className="sheet-heading">
             <div className="flex items-center gap-3">

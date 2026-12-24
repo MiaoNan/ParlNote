@@ -36,14 +36,17 @@ const options = (lang: string, quality: Quality): PackOptions => ({
   langs: [lang], processLocally: true, quality,
 })
 
+// A problem worded for the teacher. Anything else thrown is the browser's own text.
+export class SpeechProblem extends Error {}
+
 export async function installPack(lang: string, quality: Quality) {
   const API = browserRecognition()
   if (!API?.install || !await API.install(options(lang, quality))) {
-    throw new Error('Language pack setup failed. Retry or type the transcript.')
+    throw new SpeechProblem('Language pack setup failed. Retry or type the transcript.')
   }
 }
 
-export class PackNeeded extends Error {
+export class PackNeeded extends SpeechProblem {
   constructor(readonly quality: Quality) {
     super(quality === 'command'
       ? 'Only basic on-device recognition is available. Set up the French pack for short phrases. A download may be required.'
@@ -54,23 +57,23 @@ export class PackNeeded extends Error {
 type Events = {
   started(): void
   ended(): void
-  error(message: string): void
+  error(message: string, code: string): void
   interim(text: string): void
   final(text: string): void
 }
 
 const errors: Record<string, string> = {
   'not-allowed': 'Microphone access denied. Allow microphone access in site settings and retry.',
-  'service-not-allowed': 'The selected speech service is blocked or unavailable.',
+  'service-not-allowed': 'The selected speech service is blocked or unavailable. Try the other recognition mode or type the transcript.',
   'audio-capture': 'No microphone available. Check your input device and retry.',
   'network': 'Speech service connection lost. Check your network and retry.',
   'no-speech': 'No speech detected. Continue when you’re ready.',
-  'language-not-supported': 'This language is unavailable for the selected recognition mode.',
+  'language-not-supported': 'This language is unavailable for the selected recognition mode. Try the other French locale or recognition mode, or type the transcript.',
   'aborted': 'Recognition was interrupted. Continue when you’re ready.',
 }
 
 export async function prepareSpeech(lang: string, mode: Processing, events: Events, API = browserRecognition()) {
-  if (!API) throw new Error('Speech recognition is unavailable. Try desktop Chrome or add text manually.')
+  if (!API) throw new SpeechProblem('Speech recognition is unavailable. Try desktop Chrome or add text manually.')
   const mic = new API()
   mic.lang = lang
   mic.continuous = true
@@ -79,7 +82,7 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
 
   if (mode === 'local') {
     const unsupported = 'On-device recognition is unavailable. Add text manually or select Browser service.'
-    if (!('processLocally' in mic) || !API.available) throw new Error(unsupported)
+    if (!('processLocally' in mic) || !API.available) throw new SpeechProblem(unsupported)
     let status = await API.available(options(lang, quality))
     // Some Chrome builds offer only the short-phrase pack for French.
     if (status === 'unavailable') {
@@ -89,17 +92,17 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
     if (status === 'downloadable' && API.install) {
       throw new PackNeeded(quality)
     }
-    if (status === 'downloading') throw new Error('The language pack is downloading. Try again shortly.')
-    if (status !== 'available') throw new Error(unsupported)
+    if (status === 'downloading') throw new SpeechProblem('The language pack is downloading. Try again shortly.')
+    if (status !== 'available') throw new SpeechProblem(unsupported)
     mic.processLocally = true
-    if (!mic.processLocally) throw new Error(unsupported)
+    if (!mic.processLocally) throw new SpeechProblem(unsupported)
   }
 
   // Each start has its own result indices. Never deduplicate by text.
   const emitted = new Set<number>()
   mic.onstart = events.started
   mic.onend = events.ended
-  mic.onerror = ({ error }) => events.error(errors[error] ?? 'Speech recognition stopped unexpectedly. Please retry.')
+  mic.onerror = ({ error }) => events.error(errors[error] ?? 'Speech recognition stopped unexpectedly. Please retry.', error)
   mic.onresult = ({ results, resultIndex }) => {
     for (let i = resultIndex; i < results.length; i++) {
       if (!results[i].isFinal || emitted.has(i)) continue
