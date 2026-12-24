@@ -1,6 +1,6 @@
 # ParlNote v0.1 development roadmap
 
-**Current stage — Core example.** See [README.md](README.md) for startup and verification. The example keeps each question's transcript, corrections, reformulations and undo history in memory. It uses a fixed print title. The session controls and module layout below describe future work.
+**Current stage — Core example.** See [README.md](README.md) for startup and verification. The example keeps each question's transcript, corrections, reformulations and undo history in memory. It uses a fixed print title. The session controls and the `session/` folder below describe future work.
 
 ## Next steps
 
@@ -33,26 +33,26 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 
 This boundary lets another recognizer deliver the same events later. The editor only needs document text and teacher actions. No persistence layer or synchronization protocol is needed for v0.1.
 
-### Proposed directory structure
+### Directory structure
 
-The following paths describe future work. None are scaffolded during review.
+The source follows this layout. Only `session/` is future work. `App.tsx` holds the questions and their timing for now.
 
 ```text
 src/
   main.tsx                 React entry point
   App.tsx                  Lesson workspace and toolbar composition
-  session/                 Session model, title, lesson timing and reset
-  speech/                  Recognition contract, Web Speech adapter and controller
-  transcript/              Segment actions, reducer, history and view projections
+  session/                 Future: session model, title, lesson timing and reset
+  speech/                  Web Speech adapter, controller and recording controls
+  transcript/              Document edits, reducer, history and view projections
   editor/                  Continuous input, review markup and scroll behavior
   comparison/              French word comparison and marked text rendering
   export/                  Scope selection, print snapshot, handout and print CSS
-  styles.css               Global typography and Tailwind entry
+  styles.css               Screen styles and Tailwind entry
 tests/
-  fixtures/                French examples and recognition event sequences
+  fixtures/                French examples and a simulated recognizer
   comparison.test.ts       Changed spans and French boundaries
   transcript.test.ts       Actions, undo, projections and export filtering
-  speech.test.ts           Capability, interruption and timing scenarios
+  speech.test.ts           Capability checks, interim text and final results
 ```
 
 ## Source review and design choices
