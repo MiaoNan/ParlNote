@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowDown, CornerDownRight } from 'lucide-react'
-import { compare, cleanText, draftOf, draftOver, passages, type DocumentText, type Draft, type Passage, type Span, type View } from './transcript'
+import { ArrowDown } from 'lucide-react'
+import { compare } from '../comparison/compare'
+import { blank } from '../comparison/PassageText'
+import { cleanText, draftOf, draftOver, passages, type DocumentText, type Draft, type Span, type View } from '../transcript/transcript'
 
 export function TranscriptField({ text, update, composing }: {
   text: string
@@ -66,37 +68,6 @@ export function TranscriptField({ text, update, composing }: {
       el.setSelectionRange(el.value.length, el.value.length)
     }}><ArrowDown size={15} />Jump to latest</button>}
   </div>
-}
-
-// A mark on spacing alone has nothing to show. The style sheet adds a sign to it.
-function blank(text: string) {
-  return text.trim() ? '' : text.includes('\n') ? 'break' : 'blank'
-}
-
-export function Difference({ original, corrected }: { original: string; corrected: string }) {
-  return <>{compare(original, corrected).map((part, i) => {
-    if (!part.added && !part.removed) return part.value
-    const Mark = part.added ? 'ins' : 'del'
-    const spacing = blank(part.value)
-    if (spacing) return <Mark key={i} className={spacing}>{part.value}</Mark>
-    const [, start, word, end] = /^(\s*)([\s\S]*?)(\s*)$/.exec(part.value)!
-    return <span key={i}>{start}<Mark>{word}</Mark>{end}</span>
-  })}</>
-}
-
-// The print handout uses the same stored edits as the live document.
-export function PassageText({ doc, passage }: { doc: DocumentText; passage: Passage }) {
-  return <>
-    {passage.pieces.map(({ start, end, edit }) => {
-      const original = doc.text.slice(start, end)
-      return edit ? <Difference key={start} original={original} corrected={edit.text} /> : original
-    })}
-    {passage.alternatives.map(edit =>
-      <span className="alternative" key={edit.start}>
-        <span className="alt-label" lang="en"><CornerDownRight size={16} /> Reformulation</span>
-        <span className="sentence">{edit.text}</span>
-      </span>)}
-  </>
 }
 
 // Only the teacher's current wording participates in editing. Deleted words,

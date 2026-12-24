@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { PassageText } from './Editor'
-import { cleanText, handout, time, type DocumentText, type Passage } from './transcript'
+import { PassageText } from '../comparison/PassageText'
+import { cleanText, handout, time, type DocumentText, type Passage } from '../transcript/transcript'
 
 type Page = { doc: DocumentText; duration: () => number }
 type Snapshot = { number: number; doc: DocumentText; duration: number; passages: Passage[] }

@@ -663,6 +663,7 @@ test('export prints the full handout, the same as the browser shortcut', async (
   await expect(page.locator('.print-only section')).toHaveCount(6)
   await expect(page.locator('.print-only .clean')).toHaveCount(3)
   await expect(page.locator('.print-only .alternative')).toHaveCount(1)
+  await expect(page.locator('.print-only')).toBeVisible()
   await expect(page.locator('.app')).toBeHidden()
   const content = await page.locator('.print-question').innerHTML()
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
