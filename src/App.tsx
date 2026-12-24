@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Review, TranscriptField } from './Editor'
 import { Language, Recorder } from './Recorder'
@@ -75,7 +76,9 @@ function Workspace({ questions, index, settings, move }: {
     origin.current ??= performance.now()
     const result = { id: crypto.randomUUID(), originalTranscript: text, timestampMs: elapsed() }
     if (pending.current) pending.current.push(result)
-    else dispatch({ type: 'speech', result })
+    // Draw it before the next key: the field sends its whole text, so a phrase
+    // that it does not show yet would count as deleted.
+    else flushSync(() => dispatch({ type: 'speech', result }))
     setExample(false)
   }, () => composing(false), settings, initial.recorded)
   const listening = mic.phase === 'Listening'

@@ -43,11 +43,12 @@ export function TranscriptField({ text, update, composing }: {
       }}
       onCompositionStart={() => composing(true)}
       onCompositionEnd={e => {
-        update(e.currentTarget.value, e.currentTarget.selectionStart)
+        update(e.currentTarget.value, e.currentTarget.selectionEnd)
         composing(false)
       }}
       onChange={e => {
-        if (!(e.nativeEvent as InputEvent).isComposing) update(e.target.value, e.target.selectionStart)
+        // Dropped or restored words stay selected. The hint is where new text ends.
+        if (!(e.nativeEvent as InputEvent).isComposing) update(e.target.value, e.target.selectionEnd)
       }} />
     {away && <button className="secondary jump" onClick={() => {
       const el = input.current!

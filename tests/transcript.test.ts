@@ -110,6 +110,17 @@ describe('continuous transcript', () => {
     expect(state.doc).toEqual(shifted)
   })
 
+  it('changes only the line or the repeated word that was edited', () => {
+    const marked = (text: string, start: number) =>
+      annotate(documentText(text), { start, end: start + 3 }, 'Correct', 'non')
+    const lines = fix(marked('Un.\nDeux.\noui.', 10), 'Un.\nDeux mots.\noui.', 13)
+    expect(clean(lines)).toBe('Un.\nDeux mots.\nnon.')
+    expect(clean(fix(marked('oui oui', 0), 'oui oui oui', 4))).toBe('oui non oui')
+    expect(clean(fix(marked('oui oui', 4), 'oui oui oui', 4))).toBe('oui oui non')
+    expect(clean(fix(marked('oui oui', 4), 'oui', 0))).toBe('non')
+    expect(clean(fix(marked('oui oui', 0), 'oui ', 4))).toBe('non ')
+  })
+
   it('renders a multi-sentence edit once and keeps all surrounding text', () => {
     const original = 'Au début. Très bien. Merci. Et toi ?'
     const corrected = annotate(documentText(original), { start: 10, end: 27 }, 'Correct', 'Ça va, merci.')
@@ -172,6 +183,95 @@ describe('direct teaching edits', () => {
       const next = doc.text + suffix
       doc = teach(doc, next, next.length)
       expect(clean(doc)).toBe(next)
+    }
+  })
+})
+
+describe('edits on blank lines and repeated sentences', () => {
+  const type = (doc: DocumentText, text: string, caret: number) => teach(doc, text, caret)
+  const additions = (doc: DocumentText) => doc.edits.flatMap(edit =>
+    compare(doc.text.slice(edit.start, edit.end), edit.text)
+      .filter(p => p.added || p.removed).map(p => (p.added ? '+' : '-') + p.value.trim()))
+
+  // Type the words one key at a time after `before`, then delete them again.
+  it.each([
+    ['on the blank line', 'A bon.\n', 'Ensuite.', '\nBonjour.'],
+    ['after Enter at the end of a sentence', 'A bon.', '\nEnsuite.', '\n\nBonjour.'],
+    ['after Enter on the blank line', 'A bon.\n', '\nEnsuite.', '\nBonjour.'],
+    ['on a leading blank line', '', 'Ensuite.', '\n\nBonjour.'],
+    ['on a trailing blank line', 'A bon.\n\n', 'Ensuite.', '\n'],
+    ['on a line of spaces', 'A bon.\n  ', 'Ensuite.', '\nBonjour.'],
+  ])('keeps words typed %s', (_, before, typed, after) => {
+    const original = documentText(before + after)
+    let state = history(original)
+    const texts = Array.from(typed, (_, i) => before + typed.slice(0, i + 1) + after)
+    for (const text of texts) {
+      state = transcript(state, { type: 'teach', text, caret: text.length - after.length })
+      expect(clean(state.doc)).toBe(text)
+    }
+    expect(state.doc.text).toBe(original.text)
+    expect(additions(state.doc)).toEqual(['+Ensuite.'])
+    expect(handout(state.doc).map(p => cleanText(state.doc, p)).join('')).toContain('Ensuite.')
+    const undone = transcript(state, { type: 'undo' })
+    expect(clean(undone.doc)).toBe(texts.at(-2))
+    expect(transcript(undone, { type: 'redo' }).doc).toEqual(state.doc)
+    let doc = state.doc
+    for (const text of [...texts.slice(0, -1).reverse(), original.text]) doc = type(doc, text, text.length - after.length)
+    expect(doc).toEqual(original)
+  })
+
+  it('prints a blank line only when it gained words', () => {
+    const doc = documentText('A.\n\nB.')
+    expect(handout(type(doc, 'A.\n\n\nB.', 4))).toHaveLength(2)
+    expect(handout(annotate(doc, { start: 3, end: 4 }, 'Reformulate', 'Et puis ?'))).toHaveLength(3)
+  })
+
+  it('prints a sentence that was deleted in full', () => {
+    expect(handout(type(documentText('A.\nB.'), '\nB.', 0))).toHaveLength(2)
+  })
+
+  it('marks a blank line that was deleted', () => {
+    expect(additions(type(documentText('A.\n\nB.'), 'A.\nB.', 3))).toEqual(['-'])
+  })
+
+  it('marks only the line or the repeated sentence that was edited', () => {
+    const lines = type(documentText('Un.\nDeux.\nTrois.'), 'Un.\nDeux mots.\nTrois.', 13)
+    expect(lines.edits).toEqual([{ start: 4, end: 9, intent: 'Correct', text: 'Deux mots.' }])
+    const twice = documentText('Oui. Oui.')
+    expect(type(twice, 'Oui.', 0).edits).toEqual([{ start: 0, end: 5, intent: 'Correct', text: '' }])
+    expect(type(twice, 'Oui. ', 5).edits).toEqual([{ start: 5, end: 9, intent: 'Correct', text: '' }])
+    expect(type(twice, 'Oui. Oui. Oui.', 5).edits).toEqual([{ start: 0, end: 4, intent: 'Correct', text: 'Oui. Oui.' }])
+  })
+
+  it('accepts a document without words, and has nothing to mark in an empty one', () => {
+    expect(clean(type(documentText(' \n'), ' Oui.\n', 5))).toBe(' Oui.\n')
+    expect(type(documentText(), 'Oui.', 4)).toEqual(documentText())
+  })
+
+  it('always keeps exactly the text that was typed', () => {
+    let seed = 3
+    const random = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return Math.floor(seed / 2 ** 32 * n)
+    }
+    const parts = ['A bon.', 'Oui.', 'Oui.', 'Oui', 'Et toi ?', ' ', '\n', '\n', '\n\n', '  \n']
+    const some = (n: number) => Array.from({ length: random(n) }, () => parts[random(parts.length)]).join('')
+    for (let i = 0; i < 1000; i++) {
+      let doc = documentText(some(9) + 'Fin.' + some(3))
+      for (let j = 0; j < 8; j++) {
+        const fixing = random(4) === 0
+        const old = fixing ? doc.text : clean(doc)
+        const from = random(old.length + 1)
+        const typed = some(3)
+        const text = old.slice(0, from) + typed + old.slice(from + random(2) * random(9))
+        // The caret is usually after the typed text, but it is only a hint.
+        const caret = random(4) ? from + typed.length : random(text.length + 1)
+        const next = fixing ? fix(doc, text, caret) : type(doc, text, caret)
+        expect(fixing ? next.text : clean(next), JSON.stringify({ doc, text, caret })).toBe(text)
+        if (!next.text) break
+        if (!fixing) expect(next.text).toBe(doc.text)
+        doc = next
+      }
     }
   })
 })
@@ -246,6 +346,16 @@ describe('typing over a selection', () => {
   it('opens without the line break that a correction ends in', () => {
     const doc = teach(documentText('A bon. Oui.'), 'A bon.\n Oui.', 7)
     expect(typeOver(doc, 'A ', 'Zut')!.text).toBe('Zutbon.')
+  })
+
+  it('covers words typed on a blank line', () => {
+    const doc = teach(documentText('A bon.\n\nBonjour.'), 'A bon.\nEnsuite on part.\nBonjour.', 23)
+    const draft = typeOver(doc, 'A bon.\nEnsuite', 'Puis')!
+    expect(draft).toMatchObject({ range: { start: 0, end: 8 }, text: 'Puis on part.' })
+    const saved = annotate(doc, draft.range, 'Reformulate', draft.text)
+    expect(handout(saved).map(part => part.alternatives.length)).toEqual([1, 0])
+    expect(annotate(doc, draft.range, 'Reformulate', 'A bon.\nEnsuite on part.')).toBe(doc)
+    expect(typeOver(doc, 'Ensuite', 'Puis')!.text).toBe('Puis on part.')
   })
 
   it('stores nothing for the corrected wording of a sentence that has grown', () => {
