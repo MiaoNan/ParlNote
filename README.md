@@ -55,6 +55,8 @@ ParlNote uses React, TypeScript, and Vite. It runs entirely in the browser and r
 | `npm run test:browser` | Run Playwright tests in desktop Chrome on port 5185 with simulated speech. Print samples go to `test-results/`. |
 | `npm run build` | Check TypeScript types and build the production frontend. |
 
+GitHub Actions runs all three on `main` and on every pull request.
+
 To check a real microphone, say two short phrases. Edit the first while dictating a third, then verify that the edit and the new phrase both remain.
 
 The [development roadmap](ROADMAP.md) describes the design and the checks behind it.

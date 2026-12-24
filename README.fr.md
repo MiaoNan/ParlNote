@@ -55,6 +55,8 @@ ParlNote utilise React, TypeScript et Vite. L’application fonctionne dans le n
 | `npm run test:browser` | Lance un serveur local sur le port 5185 et exécute les tests Playwright dans Chrome avec des données vocales simulées. Les exemples d’impression sont enregistrés dans `test-results/`. |
 | `npm run build` | Vérifie les types TypeScript et génère la version de production. |
 
+GitHub Actions exécute ces trois commandes sur `main` et sur chaque pull request.
+
 Pour tester le microphone, prononcez deux phrases courtes. Modifiez la première pendant que vous en dictez une troisième. Vérifiez que la modification et la nouvelle phrase figurent toutes deux dans la transcription.
 
 La [feuille de route](ROADMAP.md) décrit la conception de l’application et les vérifications prévues.
