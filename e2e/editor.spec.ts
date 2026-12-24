@@ -307,6 +307,96 @@ test('tracked deletions are protected and removing a rewrite keeps the correctio
   await expect(review.locator('ins')).toHaveText('au')
 })
 
+async function reviewAt(page: Page, before: string, after: string) {
+  await page.goto('/')
+  await page.getByRole('textbox').fill(before + after)
+  await page.getByText('Review text').click()
+  const review = page.locator('.review')
+  await review.evaluate((el, offset) => {
+    el.focus()
+    getSelection()!.collapse(el.firstChild, offset)
+  }, before.length)
+  return review
+}
+
+test('a change of spacing is marked on screen and in print, and typing goes on beside it', async ({ page }, info) => {
+  const review = await reviewAt(page, 'Tu viens', '? Oui.')
+  const added = () => review.locator('ins').evaluateAll(all => all.map(el => el.textContent))
+  await page.keyboard.type(' ')
+  expect(await added()).toEqual([' '])
+  expect((await review.locator('ins').boundingBox())!.width).toBeGreaterThan(12)
+  await page.keyboard.type('demain')
+  expect(await added()).toEqual([' demain'])
+  for (const _ of 'demain') await page.keyboard.press('Backspace')
+  expect(await added()).toEqual([' '])
+  await page.keyboard.press('Backspace')
+  await expect(review.locator('del,ins')).toHaveCount(0)
+  await page.getByLabel('Undo', { exact: true }).click()
+  expect(await added()).toEqual([' '])
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.screenshot({ path: info.outputPath('spacing.png') })
+  expect(await added()).toEqual([' '])
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  await page.emulateMedia({ media: 'print' })
+  const printed = page.locator('.print-only section').first()
+  expect(await printed.locator('ins').evaluateAll(all => all.map(el => el.textContent))).toEqual([' '])
+  expect((await printed.locator('ins').boundingBox())!.width).toBeGreaterThan(10)
+  await expect(page.locator('.print-only .clean')).toHaveCount(1)
+})
+
+test('Delete and Enter reach the text behind a removed space or line break', async ({ page }) => {
+  const review = await reviewAt(page, 'Un.', ' Deux.\nTrois.')
+  const current = () => review.evaluate(el => {
+    const copy = el.cloneNode(true) as HTMLElement
+    copy.querySelectorAll('[data-static]').forEach(node => node.remove())
+    return copy.textContent
+  })
+  await page.keyboard.press('Delete')
+  await expect(review.locator('del')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  expect(await current()).toBe('Un.\nDeux.\nTrois.')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Delete')
+  await page.keyboard.type('d')
+  expect(await current()).toBe('Un.deux.\nTrois.')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Delete')
+  expect(await current()).toBe('Un.deux.Trois.')
+  // The removed break keeps its mark but no longer breaks the line.
+  const [first, last] = await review.evaluate(el => [el.firstChild!, el.lastChild!].map(node => {
+    const range = document.createRange()
+    range.selectNode(node)
+    return range.getBoundingClientRect().top
+  }))
+  expect(last).toBe(first)
+})
+
+test('decomposed accents keep their marks, their stored form and the caret', async ({ page }) => {
+  const stored = "J'ai très aimé le café.".normalize('NFD')
+  const before = "J'ai très".normalize('NFD')
+  const review = await reviewAt(page, before, stored.slice(before.length))
+  for (const _ of 'tre\u0300s') await page.keyboard.press('Backspace')
+  await page.keyboard.type('bien')
+  await expect(review.locator('ins')).toHaveText('bien')
+  expect(await review.locator('del').textContent()).toBe('très'.normalize('NFD'))
+  await page.getByText('Original', { exact: true }).click()
+  expect(await review.textContent()).toBe(stored)
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(review.locator('ins')).toHaveText('bien')
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await review.locator('ins').evaluate(el => {
+    el.parentElement!.focus()
+    getSelection()!.collapse(el.firstChild, 4)
+  })
+  for (const _ of 'bien') await page.keyboard.press('Backspace')
+  // Typed accents are composed. The sentence goes back to its stored form.
+  await page.keyboard.type('très')
+  await expect(review.locator('del,ins')).toHaveCount(0)
+  expect(await review.textContent()).toBe(stored)
+  await page.keyboard.type('!')
+  expect(await review.textContent()).toBe(stored.replace(' aim', '! aim'))
+})
+
 test('finish, edit and navigate keep separate documents and undo histories', async ({ page }, info) => {
   const review = await correctedSentence(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })

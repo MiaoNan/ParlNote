@@ -116,6 +116,9 @@ textarea.manuscript:focus { outline: none; box-shadow: inset 3px 0 #aaa6f4; }
 del, ins { padding: 0 .12em; border-radius: 4px; text-decoration-thickness: 1.4px; }
 del { background: #fff0f1; color: #bf3446; text-decoration-line: line-through; }
 ins { background: #e5f7ee; color: var(--green); text-decoration-line: underline; text-underline-offset: 3px; }
+.blank::before { content: "␣"; }
+.break::before { content: "↵"; }
+del.break { white-space: normal; }
 :is(.sentence,.review) span:has(> del) + span:has(> ins) { margin-left: .23em; }
 .alternative, .alt-label { display: flex; align-items: center; }
 .alternative { gap: 12px; margin: 0 0 4px; flex-wrap: wrap; }

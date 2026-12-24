@@ -57,10 +57,17 @@ export function TranscriptField({ text, update, composing }: {
   </div>
 }
 
+// A mark on spacing alone has nothing to show. The style sheet adds a sign to it.
+function blank(text: string) {
+  return text.trim() ? '' : text.includes('\n') ? 'break' : 'blank'
+}
+
 export function Difference({ original, corrected }: { original: string; corrected: string }) {
   return <>{compare(original, corrected).map((part, i) => {
     if (!part.added && !part.removed) return part.value
     const Mark = part.added ? 'ins' : 'del'
+    const spacing = blank(part.value)
+    if (spacing) return <Mark key={i} className={spacing}>{part.value}</Mark>
     const [, start, word, end] = /^(\s*)([\s\S]*?)(\s*)$/.exec(part.value)!
     return <span key={i}>{start}<Mark>{word}</Mark>{end}</span>
   })}</>
@@ -146,15 +153,12 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, intent: Intent) 
         alternative.className = 'rewritten'
         body.append(baseline, label, alternative)
       } else {
-        const changes = compare(original, edit.text)
-        // Keep the exact text under the caret, even for whitespace-only changes.
-        if (changes.filter(part => !part.removed).map(part => part.value).join('') !== edit.text) {
-          body.append(edit.text)
-        } else {
-          for (const part of changes) {
-            if (part.removed) body.append(mark('del', part.value, true))
-            else if (part.added) body.append(mark('ins', part.value))
-            else body.append(part.value)
+        for (const part of compare(original, edit.text)) {
+          if (!part.added && !part.removed) body.append(part.value)
+          else {
+            const node = mark(part.added ? 'ins' : 'del', part.value, part.removed)
+            node.className = blank(part.value)
+            body.append(node)
           }
         }
       }
@@ -176,9 +180,25 @@ function draw(root: HTMLElement, doc: DocumentText, view: View, intent: Intent) 
   root.replaceChildren(body)
 }
 
+// Chrome takes a mark after the caret for the end of the line. Delete would stop
+// at it, and Enter would add a second line break. Start from behind the mark.
+function passMarkers(event: InputEvent) {
+  const selection = window.getSelection()
+  const node = selection?.focusNode
+  if (!/Forward$|^insert(LineBreak|Paragraph)$/.test(event.inputType)
+    || !selection?.isCollapsed || !(node instanceof Text) || selection.focusOffset < node.length) return false
+  const here = node.parentElement?.closest('ins') ?? node
+  let next = here.nextSibling
+  while (next instanceof HTMLElement && next.matches('[data-static]')) next = next.nextSibling
+  if (!next || next === here.nextSibling) return false
+  selection.collapse(next.firstChild ?? next, 0)
+  return true
+}
+
 // Chrome can remove a non-editable child as one unit. A deletion whose
 // target consists solely of tracked markup must leave the document alone.
 function protectMarkers(event: InputEvent) {
+  if (passMarkers(event)) return
   if (!event.inputType.startsWith('delete')) return
   for (const target of event.getTargetRanges?.() ?? []) {
     const range = document.createRange()
@@ -192,13 +212,19 @@ function protectMarkers(event: InputEvent) {
   }
 }
 
+// Wording put back as it was returns with the accents it was stored with. They
+// can be longer than the ones typed, so count from the end if the start changed.
+function settle({ value, caret }: { value: string; caret: number }, text: string) {
+  return text.startsWith(value.slice(0, caret)) ? caret : caret + text.length - value.length
+}
+
 export function Review({ doc, view, intent, finished, update }: {
   doc: DocumentText; view: View; intent: Intent; finished: boolean
   update: (text: string, caret: number) => void
 }) {
   const field = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
-  const nextCaret = useRef<number | null>(null)
+  const typed = useRef<{ value: string; caret: number } | null>(null)
   const locked = finished || view === 'Original'
   const layer = finished ? 'Correct' : intent
 
@@ -210,8 +236,9 @@ export function Review({ doc, view, intent, finished, update }: {
 
   useLayoutEffect(() => {
     const el = field.current!
-    const caret = nextCaret.current ?? caretOffset(el)
-    nextCaret.current = null
+    const caret = typed.current
+      ? settle(typed.current, passages(doc, layer).map(part => cleanText(doc, part)).join('')) : caretOffset(el)
+    typed.current = null
     const top = el.scrollTop
     draw(el, doc, view, layer)
     if (!locked && caret !== null && document.activeElement === el) placeCaret(el, caret)
@@ -233,7 +260,7 @@ export function Review({ doc, view, intent, finished, update }: {
       placeCaret(el, caret)
       return
     }
-    nextCaret.current = caret
+    typed.current = { value, caret }
     update(value, caret)
   }
 
