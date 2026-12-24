@@ -55,6 +55,8 @@ ParlNote 使用 React、TypeScript 和 Vite 构建，所有功能均在浏览器
 | `npm run test:browser` | 在本地 5185 端口启动测试服务，使用桌面版 Chrome 和模拟语音运行 Playwright 测试。打印样例保存在 `test-results/`。 |
 | `npm run build` | 检查 TypeScript 类型并构建生产版本。 |
 
+GitHub Actions 会在 `main` 分支和每个 pull request 上运行这三条命令。
+
 使用真实麦克风测试时，先说两个短句，再一边说第三句一边修改第一句。确认第一句的修改和新转写的第三句都得到了保留。
 
 关于选中文字后直接改写的计划，请参阅[开发路线图](ROADMAP.md#next-steps)。
