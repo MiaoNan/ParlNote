@@ -158,7 +158,18 @@ function Workspace({ questions, index, settings, missed, move }: {
 
   // Every teacher edit replaces past. Speech keeps it.
   useEffect(() => {
-    if (past !== initial.history.past) mic.dismissWarning()
+    if (past === initial.history.past) return
+    // Removing the notice moves the page. Wait until a click that saved the edit is over.
+    if (!document.querySelector(':active')) return mic.dismissWarning()
+    // A disabled button gets no mouseup. Neither does a menu or a dragged word.
+    const wait = new AbortController()
+    for (const type of ['mouseup', 'pointerup', 'contextmenu', 'dragend']) {
+      window.addEventListener(type, () => {
+        wait.abort()
+        mic.dismissWarning()
+      }, { signal: wait.signal })
+    }
+    return () => wait.abort()
   }, [past])
 
   function update(text: string, caret: number) {

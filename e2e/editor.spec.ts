@@ -1576,6 +1576,61 @@ test('Finish keeps the warning about a cut-off phrase until the text is edited',
   await expect(alert).toHaveCount(0)
 })
 
+test('a click that saves the reformulation still works while the warning goes away', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    Object.assign(Object.getPrototypeOf(window.fake), { stop() {} })
+    window.fake.emit(['Je vais au marché.'])
+  })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const alert = page.getByRole('alert')
+  const alternative = page.locator('.review .rewritten')
+  const press = async (name: string) => {
+    await page.locator('.review').evaluate((el: HTMLElement) => {
+      el.focus()
+      getSelection()!.setBaseAndExtent(el.firstChild!, 11, el.firstChild!, 17)
+    })
+    await page.clock.runFor(100)
+    await page.keyboard.type('cinéma')
+    await expect(windowOf(page).box).toHaveValue('Je vais au cinéma.')
+    const { x, y, width, height } = (await button(name).boundingBox())!
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await page.mouse.down()
+    await expect(alternative).toHaveText('Je vais au cinéma.')
+    await page.mouse.up()
+  }
+  const cutOff = async () => {
+    await button('Stop').click()
+    await page.clock.runFor(4000)
+    await expect(alert).toContainText(incomplete)
+  }
+  await cutOff()
+  await press('Finish')
+  await expect(status(page)).toHaveText('Finished')
+  await expect(alert).toHaveCount(0)
+  await button('Edit').click()
+  await button('Undo').click()
+  await button('Resume').click()
+  await cutOff()
+  // A disabled button never reports the release.
+  await expect(button('Previous page')).toBeDisabled()
+  await press('Previous page')
+  await expect(alert).toHaveCount(0)
+})
+
+test('a connection error that never ends gives one notice', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    window.fake.emit(['Bonjour.'])
+    window.fake.onerror({ error: 'network' })
+  })
+  await page.clock.runFor(4100)
+  await expect(status(page)).toHaveText('Interrupted')
+  await expect(page.getByRole('alert')).toHaveText('Speech service connection lost. Check your network and retry.')
+})
+
 test('adding or clearing the example, Undo and Redo each clear the warning', async ({ page }) => {
   await page.clock.install()
   await fakeSpeech(page)
