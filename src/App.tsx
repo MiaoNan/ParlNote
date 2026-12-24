@@ -1,0 +1,241 @@
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { Review, TranscriptField } from './Editor'
+import { Language, Recorder } from './Recorder'
+import { Export } from './Export'
+import { history, transcript, type History, type Intent, type View } from './transcript'
+import { useSpeech, type SpeechSettings } from './useSpeech'
+
+type Question = {
+  history: History
+  view: View
+  intent: Intent
+  review: boolean
+  finished: boolean
+  example: boolean
+  duration: number
+  recorded: number
+}
+
+function blankQuestion(): Question {
+  return {
+    history: history(), view: 'Corrections', intent: 'Correct', review: false,
+    finished: false, example: false, duration: 0, recorded: 0,
+  }
+}
+
+export default function App() {
+  const [questions, setQuestions] = useState(() => [blankQuestion()])
+  const [index, setIndex] = useState(0)
+  const [settings, setSettings] = useState<SpeechSettings>({ language: 'fr-FR', mode: 'local' })
+
+  function move(step: number, snapshot: Question, preferences: SpeechSettings) {
+    const next = questions.slice()
+    next[index] = snapshot
+    if (index + step === next.length) next.push(blankQuestion())
+    setQuestions(next)
+    setIndex(index + step)
+    setSettings(preferences)
+  }
+
+  return <Workspace key={index} questions={questions} index={index} settings={settings} move={move} />
+}
+
+function Workspace({ questions, index, settings, move }: {
+  questions: Question[]; index: number; settings: SpeechSettings
+  move: (step: number, snapshot: Question, preferences: SpeechSettings) => void
+}) {
+  const initial = questions[index]
+  const [current, dispatch] = useReducer(transcript, initial.history)
+  const { doc, past, future } = current
+  const [view, setView] = useState(initial.view)
+  const [intent, setIntent] = useState(initial.intent)
+  const [review, setReview] = useState(initial.review)
+  const [example, setExample] = useState(initial.example)
+  const [finished, setFinished] = useState(initial.finished)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const origin = useRef<number | null>(initial.history.doc.text && !initial.finished ? performance.now() : null)
+  const duration = useRef(initial.duration)
+  const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
+  const transition = useRef<'finish' | -1 | 1 | null>(null)
+  const hasText = !!doc.text.trim()
+  const reviewing = (review || finished) && hasText
+
+  function elapsed() {
+    return duration.current + (origin.current === null ? 0 : performance.now() - origin.current)
+  }
+
+  function composing(active: boolean) {
+    if (active) pending.current = []
+    else {
+      for (const result of pending.current ?? []) dispatch({ type: 'speech', result })
+      pending.current = null
+    }
+  }
+
+  const mic = useSpeech(text => {
+    origin.current ??= performance.now()
+    const result = { id: crypto.randomUUID(), originalTranscript: text, timestampMs: elapsed() }
+    if (pending.current) pending.current.push(result)
+    else dispatch({ type: 'speech', result })
+    setExample(false)
+  }, settings, initial.recorded)
+  const listening = mic.phase === 'Listening'
+  const recording = listening || mic.phase === 'Paused' || mic.phase === 'Interrupted' || mic.busy
+
+  function beginReview() {
+    setReview(true)
+    setIntent('Correct')
+    setView('Corrections')
+  }
+
+  function leave(action: 'finish' | -1 | 1) {
+    if (recording) {
+      // Wait for any final result from stop() before snapshotting this question.
+      transition.current = action
+      mic.stop()
+    } else if (action === 'finish') {
+      if (!hasText) return
+      duration.current = elapsed()
+      origin.current = null
+      setFinished(true)
+      setReview(true)
+      setView('Corrections')
+    } else {
+      move(action, {
+        history: current, view, intent, finished, example,
+        review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
+        duration: elapsed(), recorded: mic.elapsed,
+      }, { language: mic.language, mode: mic.mode })
+    }
+  }
+
+  useEffect(() => {
+    if (mic.phase === 'Listening') {
+      origin.current ??= performance.now()
+      setReview(false)
+    }
+    if (mic.phase === 'Stopped') {
+      if (transition.current !== null) {
+        leave(transition.current)
+        transition.current = null
+      } else if (hasText) beginReview()
+    }
+  }, [mic.phase])
+
+  useEffect(() => {
+    if (!hasText) {
+      setReview(false)
+      setExample(false)
+    }
+  }, [hasText])
+
+  function update(text: string, caret: number) {
+    origin.current ??= performance.now()
+    dispatch({ type: 'fix', text, caret })
+    setExample(false)
+  }
+
+  function choose(next: Intent) {
+    if (view === 'Original') setView('Corrections')
+    setIntent(next)
+  }
+
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (finished || dialog.current?.open || event.isComposing) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
+      }
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  }, [finished])
+
+  return <>
+    <div className="app">
+      <header className="topbar">
+        <div className="frame">
+          <div className="flex items-center gap-5">
+            <h1><img src="/mark.svg" alt="" width="36" height="36" />ParlNote</h1>
+            <span className="rule" />
+            <Language mic={mic} locked={finished} />
+          </div>
+          <nav className="pages" aria-label="Questions">
+            <button disabled={!index || mic.busy} onClick={() => leave(-1)} aria-label="Previous page" title="Previous page">
+              <ChevronLeft size={17} /><span>Previous page</span>
+            </button>
+            <strong aria-live="polite">Question {index + 1}</strong>
+            <button disabled={mic.busy} onClick={() => leave(1)} aria-label="Next page"
+              title={index + 1 === questions.length ? 'Start a new question' : 'Next page'}>
+              <span>Next page</span><ChevronRight size={17} />
+            </button>
+          </nav>
+          <div className="flex items-center gap-1">
+            <button className="icon-btn" disabled={!past.length || finished} aria-label="Undo" title="Undo (Ctrl/⌘ Z)" onClick={() => dispatch({ type: 'undo' })}><Undo2 size={19} /></button>
+            <button className="icon-btn" disabled={!future.length || finished} aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" onClick={() => dispatch({ type: 'redo' })}><Redo2 size={19} /></button>
+            <span className="rule mx-3" />
+            <button className="secondary" disabled={!hasText && !questions.some((q, i) => i !== index && q.history.doc.text.trim())}
+              onClick={() => dialog.current?.showModal()}><Download size={16} />Export PDF</button>
+          </div>
+        </div>
+      </header>
+      <main className="frame">
+        <Recorder mic={mic} view={view} setView={setView} reviewing={reviewing} locked={finished} />
+        <section className="sheet" aria-label="French transcript">
+          <div className="sheet-heading">
+            <div className="flex items-center gap-3">
+              <h2>Transcript</h2>
+              {example && !finished && <button className="example" aria-label="Clear example"
+                onClick={() => update('', 0)}>Example <X size={13} /></button>}
+            </div>
+            <div className="sheet-actions">
+              {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
+                <button className="quiet" onClick={() => setReview(false)}>Fix transcript</button>
+                {(['Correct', 'Reformulate'] as const).map(option =>
+                  <button key={option} aria-pressed={view !== 'Original' && intent === option}
+                    onMouseDown={e => e.preventDefault()} onClick={() => choose(option)}>{option}</button>)}
+              </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>
+                : hasText ? <button className="add" onClick={beginReview}>Review text <ArrowRight size={16} /></button>
+                : <button className="link" onClick={() => {
+                    dispatch({ type: 'example' })
+                    setExample(true)
+                    beginReview()
+                  }}><BookOpenText size={17} />Try example</button>)}
+              {finished
+                ? <button className="secondary finish" onClick={() => {
+                    origin.current = performance.now()
+                    setFinished(false)
+                    setView('Corrections')
+                  }}><PencilLine size={15} />Edit</button>
+                : hasText && <button className="primary finish" disabled={mic.busy} onClick={() => leave('finish')}>
+                    <Check size={16} />Finish
+                  </button>}
+            </div>
+          </div>
+          {reviewing
+            ? <Review doc={doc} view={view} intent={intent} finished={finished}
+                update={(text, caret) => dispatch({ type: 'teach', intent, text, caret })} />
+            : <TranscriptField text={doc.text} update={update} composing={composing} />}
+          <footer>
+            <div className="live" role="status">
+              {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
+                : <><span className="dot" />{finished ? 'Finished' : reviewing ? 'Review' : mic.phase}</>}
+            </div>
+            {(!listening || !mic.interim) && <span className="hint">
+              {finished ? 'Read-only. Choose Edit to make changes.'
+                : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct or Reformulate to edit.'
+                : intent === 'Correct' ? 'Edit in place to track corrections.' : 'Rewrite in place. Clear the alternative to remove it.'
+                : doc.edits.length ? 'Changing marked text clears the affected edit. Undo restores it.'
+                : recording ? 'Edits fix the transcript. Stop to review.'
+                : 'Type or dictate, then review your text.'}
+            </span>}
+          </footer>
+        </section>
+      </main>
+    </div>
+    <Export pages={questions.map((q, i) => i === index ? { doc, duration: elapsed }
+      : { doc: q.history.doc, duration: () => q.duration })} index={index} mic={mic} dialog={dialog} />
+  </>
+}

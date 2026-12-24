@@ -1,0 +1,97 @@
+# ParlNote v0.1 requirements
+
+**Status** — The [runnable example](README.md) covers the core speaking and correction workflow. Session management, editable titles and New Session are deferred. The continuous editing workflow in section 4 supersedes the initial timestamped list design. This document describes the broader v0.1 target.
+
+## 1. What a successful lesson looks like
+
+One person opens a local React app in desktop Chrome, speaks French into their own microphone and edits earlier phrases while new ones arrive. The teacher can fix a recognition error without attributing it to the learner, show exactly which words changed in a grammar correction, or offer a more natural expression. The finished handout works in color and grayscale. The same editing and export workflow is available with typed input alone.
+
+**Critical acceptance scenario.** While recording, change a word at the beginning of the document and select it. Receive an interim update and two final results. Both new phrases must appear exactly once at the end without changing the selection, focus or scroll position. Undoing the teacher edit must keep the two phrases. Stop listening and replace a word directly in the document. Revision marks appear immediately in Corrections. Selecting text alone never opens a second field.
+
+## 2. Boundaries
+
+- One browser tab, one user, one in-memory practice session. Run through a local Vite development server. Use English for the interface, project documentation, code and comments. Learning content is French.
+- No account, registration, invitations, role system, concurrent users, synchronization, backend, database, cloud deployment or persistent session storage.
+- No system audio, stored audio, AI corrections or suggestions, pronunciation scoring, analytics, question banks, payments or Word export. No paid API, API key or subscription.
+- The app needs no application server beyond serving its local files. Browser speech services can have separate network requirements. The processing choice below must be visible before listening.
+
+## 3. Decisions for review
+
+These are recommended defaults. The remainder of this document uses them to make the expected behavior testable.
+
+| Question | Proposed behavior |
+| --- | --- |
+| May users opt in to a browser service that could send audio off the device? | Default to **On-device only**. Offer **Browser service** only by explicit selection with a warning. If all remote processing is forbidden, omit that option. Some machines will then have manual input only. |
+| Can the same sentence have both a correction and a reformulation? | Yes. Store them independently. Start a reformulation from the corrected wording and hide revision marks while writing. Clearing the alternative restores the corrected wording. |
+| What happens if the teacher changes an already annotated baseline? | Maintain the positions of unaffected annotations. Remove an overlapping annotation when its baseline changes, with a visible warning and undo available. |
+| What does duration measure? | Count time spent on each open, unfinished question from first listening or manual input. Include pauses and editing. Keep a separate listening timer. Sum the included question durations for the handout. |
+
+## 4. Workspace and editing
+
+| Area | Expected interaction |
+| --- | --- |
+| Top toolbar | ParlNote, French locale, **Previous page**, question number, **Next page**, undo, redo and **Export PDF**. Session controls are deferred. |
+| Recording toolbar | **Start**, **Pause**, **Resume**, **Stop** as appropriate, listening time, recognition mode and **Original / Corrections** in review. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
+| Document | A single, directly editable text area. Keep recognition timestamps internal. Never require an edit panel, a selection dialog or a separate save step. |
+| Live text | Show pending speech in a subdued, read-only footer. Append only final results, with natural spacing. Preserve manual line breaks. Follow the end only while the user is there. Offer **Jump to latest** when the teacher is reading above. |
+
+Use a quiet light background, dark text, generous line spacing and subtle dividers. Reserve red and green primarily for edits. Provide visible focus, keyboard access and text labels for status and icon actions.
+
+### Editing in place
+
+1. Start with an empty field. Allow speech, direct typing, paste and an optional example. Enter inserts a line break. No microphone is required for manual practice.
+2. During dictation and pause, all typing means **Fix transcript**. Preserve the browser's original recognition results internally. Capture edits update the verified wording immediately.
+3. **Stop** ends dictation and activates review. **Review text** does the same for manual input. Default to **Correct**. **Reformulate** applies a different intent to the sentence being edited. The teacher can type, erase or replace text at the caret in the same document. Selecting a range does not open another input or change content.
+4. Use sentence boundaries for educational edits, independently of recognition events. One sentence can span many results. One result can contain many sentences. Changing the editing mode affects subsequent typing. Preserve the verified sentence and the edits on unrelated sentences.
+5. **Cmd/Ctrl+Z** and **Cmd/Ctrl+Shift+Z** undo and redo teacher actions. New speech preserves both later arrivals and redo history. Returning a sentence to its verified wording removes the mark. Changes remain in memory until reload or close.
+6. **Finish** stops listening and locks the question, including undo and redo. **Edit** restores the last editing mode. Both states allow reading, export and navigation.
+7. **Next page** opens the next question or creates a blank question at the end. **Previous page** is disabled on Question 1. Stop listening and collect pending final results on the departing question. Preserve each question's text, annotations, undo history, timing and finished state.
+
+### Three distinct intentions
+
+| Action | What changes | What the learner sees |
+| --- | --- | --- |
+| **Fix transcript** | Update the verified text. Preserve the original recognition result internally. Resolve any existing edit as described in section 3. | If the recognizer heard *Je vais à Paris.* but the student said *Je vais à Bordeaux.*, only Bordeaux appears. The fix itself never counts as a learner error. |
+| **Correct** | Save the teacher's final wording. Compare it to the current verified text each time. | Protect red strikethroughs from deletion. Underline additions in green. A replacement shows the removed words first. Unchanged words keep normal styling. |
+| **Reformulate** | Save an alternative independently of any grammar correction. | Begin with the clean corrected sentence. Show the alternative in green with a **Reformulation** label. Clearing it restores the corrected sentence without striking through the original. |
+
+Keep teacher undo history separate from educational content. A baseline fix can be undone but never appears as a tracked mistake. Saving text equivalent to the baseline clears a redundant annotation. Do not store typing history as lesson content.
+
+### Display modes
+
+**Original** displays the verified wording as read-only. **Corrections** opens in **Correct** by default. For *Je vais à le cinéma.* corrected to *Je vais au cinéma.*, switching to **Reformulate** displays *Je vais au cinéma.* without markup. Returning to **Correct** or selecting **Finish** shows the correction marks alongside any saved alternative.
+
+## 5. Speech, privacy and recovery
+
+- Detect both `SpeechRecognition` and `webkitSpeechRecognition`. Request microphone use only after user action. Use continuous recognition and interim results where supported. The app never records audio files, retains raw audio or captures system sound.
+- **On-device only** requires a supported `processLocally` setting and a positive local capability check for the selected locale. Use [language availability](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/available_static) with local processing required. Check dictation support where available. Set local processing before every start, including resume. If support is missing, blocked, uncertain or fails, keep the microphone off and offer retry or manual entry. Never switch to a remote service automatically.
+- For `downloadable`, offer explicit [language pack setup](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/install_static) and explain the possible download. For `downloading`, show progress status and allow rechecking. Recheck after setup. Start only when `available`. Handle `unavailable`, rejected setup and missing methods without losing content. Language pack availability on a specific machine requires runtime verification.
+- **Browser service** must say “Audio may be sent to the browser's speech service and may require internet access.” The browser chooses the processing location in this mode. Do not promise offline operation or provider retention behavior. See [MDN on recognition processing](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+- Show starting, listening, pausing, paused, stopping, stopped, interrupted and unavailable states as applicable. Accumulate listening time only while listening. Pause and Stop request an orderly stop, accept any final results from that run until it ends and clear remaining interim text. Resume starts a fresh run in the same session. A later Start also retains earlier segments.
+- On permission denial, missing microphone, unsupported language or browser, network error, silence timeout or unexpected end, show a specific explanation and recovery action. Preserve finalized text and drafts. Prefer explicit resume after an interruption. Avoid restart loops and repeated permission prompts. No guarantee that the browser will finalize the last words before stopping. See [Web Speech API lifecycle](https://webaudio.github.io/web-speech-api/) and [recognition errors](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionErrorEvent/error).
+- Append each nonblank final result to the continuous transcript in arrival order. A final result may be a phrase or several sentences. Repeated phrases are valid. Replace or drop interim hypotheses as the [browser results](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionEvent/results) change. Never promote an interim guess just because recording ended.
+
+## 6. Print handout
+
+**Export PDF** opens a scope choice, then the browser print dialog with a reminder to select **Save as PDF**. If listening, offer to pause and wait for pending finals before taking the snapshot. Canceling export preserves the document. Resume listening only on user action.
+
+- **Full transcript** includes every finalized passage in chronological order, even outside the current viewport. **Educational edits only** includes current corrections and reformulations. Exclude interim text and undo history. A transcript fix alone never qualifies. Explain empty selections and prevent blank exports.
+- When multiple questions exist, allow all questions or the current question only. Preserve question numbers and omit empty sections. Include title, local lesson date, duration, available speech timestamps and a short legend. Show grammar marks and a clean line labeled **Corrected** alongside any labeled reformulation. Print unchanged sentences once.
+- Target A4 portrait with approximately 18 mm margins, readable type, French accents, preserved line breaks and no app controls. Keep short entries together and allow oversized entries to flow across pages. Request color preservation and retain line decorations and labels in grayscale. Browser print settings can override color and paper choices. See [print styles](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries/Printing) and [color handling](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/print-color-adjust).
+
+## 7. Acceptance examples
+
+Use these pairs as automated comparison and transcript fixtures. Test the exact stored strings as well as the displayed change spans. For a move, either minimal alignment is acceptable if the surrounding wording stays unmarked.
+
+| Case | Verified utterance | Teacher version | Expected emphasis |
+| --- | --- | --- | --- |
+| 1. Replacement | Je vais à le cinéma. | Je vais au cinéma. | Delete “à le”, insert “au”. |
+| 2. Insertion | J'ai acheté beaucoup fruits. | J'ai acheté beaucoup de fruits. | Insert only “de”. |
+| 3. Deletion | Je regarde à la télévision. | Je regarde la télévision. | Delete only “à”. |
+| 4. Auxiliary | Hier, j'ai allé au marché. | Hier, je suis allé au marché. | Replace “j'ai” with “je suis”. |
+| 5. Multiple | Hier, j'ai allé à le marché et j'ai acheté beaucoup fruits. | Hier, je suis allé au marché et j'ai acheté beaucoup de fruits. | Mark the first auxiliary, contraction and missing “de”. Keep the second “j'ai”. |
+| 6. Reformulation | J'ai beaucoup aimé le film. | Le film m'a beaucoup plu. | Two separate lines in Corrections. No deletion. |
+| 7. Pronoun | Je vais aller y demain. | Je vais y aller demain. | Localize the move to “aller y”. |
+| 8. Accents | Je suis alle a l'ecole. | Je suis allé à l'école. | Preserve “Je suis” and the period. Mark the changed accented words. |
+
+Also cover punctuation, curly and straight apostrophes, hyphens, repeated words, composed and decomposed accents, multiline edits, identical text and sentence restructuring. See the [roadmap verification plan](ROADMAP.md#verification-plan) for cross-feature checks.
