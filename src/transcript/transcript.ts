@@ -169,8 +169,10 @@ export function teach(doc: DocumentText, text: string, intent: Intent, caret: nu
   return annotate(doc, range, intent, replacement)
 }
 
-export function handout(doc: DocumentText) {
-  return passages(doc).filter(p => doc.text.slice(p.start, p.end).trim())
+export function handout(doc: DocumentText, only: boolean) {
+  return passages(doc).filter(p => only
+    ? p.pieces.some(piece => piece.edit) || p.alternatives.length > 0
+    : doc.text.slice(p.start, p.end).trim())
 }
 
 export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[] }
