@@ -259,6 +259,16 @@ test('a double click on the recording button counts once', async ({ page }) => {
   await expect(page.locator('.live')).toContainText('Listening')
 })
 
+test('a finished stop does not cut off the next recording', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await recorder(page).click()
+  await recorder(page).click()
+  await page.clock.runFor(4000)
+  await expect(page.locator('.live')).toContainText('Listening')
+  await expect(page.getByLabel('Recording time')).toHaveText('00:04')
+})
+
 test('Stop during the capability check keeps the microphone off', async ({ page }) => {
   await page.addInitScript(() => {
     class Slow {
@@ -295,6 +305,7 @@ test('a recorded question offers Resume after navigation and new speech settings
   await page.getByLabel('French locale').selectOption('fr-FR')
   await page.getByLabel('Recognition mode').selectOption('local')
   await recorder(page).click()
+  await expect(page.locator('.review')).toHaveCount(0)
   await page.evaluate(() => window.fake.emit(['Salut.']))
   await expect(page.getByRole('textbox')).toHaveValue('Bonjour. Salut.')
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
@@ -350,6 +361,7 @@ test('export while recording waits for the last words and prints them once', asy
   })
   await expect(page.getByText('Bon', { exact: true })).toBeVisible()
   await expect(button).toBeDisabled()
+  await expect(button).toHaveAttribute('title', /Save as PDF/)
   await page.evaluate(() => window.fake.emit(['Bonjour.'], 'Une hypothèse'))
   await button.click()
   await expect(recorder(page)).toHaveText(['Stopping…'])
@@ -368,6 +380,12 @@ test('export while recording waits for the last words and prints them once', asy
   expect(printed).not.toContain('hypothèse')
   await button.click()
   await expect.poll(() => handouts(page)).toHaveLength(2)
+  await recorder(page).click()
+  await expect(recorder(page)).toHaveText(['Stop'])
+  await recorder(page).click()
+  await expect(recorder(page)).toHaveText(['Resume'])
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)))
+  expect(await handouts(page)).toHaveLength(2)
 })
 
 test('an accent being composed survives an interruption and never holds back the last words', async ({ page }) => {
