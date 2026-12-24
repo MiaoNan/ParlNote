@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { PackNeeded, prepareSpeech } from '../src/speech'
+import { PackNeeded, prepareSpeech, SpeechProblem } from '../src/speech'
 
 const events = () => ({ started: vi.fn(), ended: vi.fn(), error: vi.fn(), interim: vi.fn(), final: vi.fn() })
 
@@ -26,10 +26,12 @@ it('never starts browser recognition when local recognition is uncertain', async
     API.available.mockResolvedValueOnce(status)
     if (status === 'unavailable') API.available.mockResolvedValueOnce(status)
     await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects
-      .toBeInstanceOf(status === 'downloadable' ? PackNeeded : Error)
+      .toBeInstanceOf(status === 'downloadable' ? PackNeeded : SpeechProblem)
   }
   API.available.mockRejectedValueOnce(new Error('Blocked'))
   await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects.toThrow('Blocked')
+  Object.defineProperty(service, 'processLocally', { get: () => false, set() {} })
+  await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects.toBeInstanceOf(SpeechProblem)
   expect(service.start).not.toHaveBeenCalled()
   expect(API.install).not.toHaveBeenCalled()
 })

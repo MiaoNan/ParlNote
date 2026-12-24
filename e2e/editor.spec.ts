@@ -520,6 +520,9 @@ test('a failed run ends before another starts and keeps its late final once', as
   await page.clock.runFor(4000)
   await expect(status(page)).toContainText('Listening')
   await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(status(page)).toHaveText('Review')
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('recording starts again after a denial, even if the browser never ends the denied run', async ({ page }) => {
