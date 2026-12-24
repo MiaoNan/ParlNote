@@ -29,12 +29,12 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 
 ## Using ParlNote in a lesson
 
-1. **Capture an answer.** Choose **French (France)** or **French (Canada)** and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening or paused.
-2. **Review the wording.** Select **Stop** after dictation or **Review text** after typing. **Correct** is active by default. Edit the current wording directly. Red strikethroughs are protected.
+1. **Capture an answer.** Choose **French (France)** or **French (Canada)** and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening.
+2. **Review the wording.** Select **Stop** after dictation or **Review text** after typing or an interruption. **Correct** is active by default. Edit the current wording directly. Red strikethroughs are protected. Select **Resume** to record more.
 3. **Suggest an alternative.** Select **Reformulate** to work from the corrected sentence with the revision marks hidden. Erase the green alternative to restore the corrected sentence. Return to **Correct** to see the marks again.
 4. **Compare and finish.** Switch between **Original** and **Corrections** to review the feedback. Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Finish** to make the question read-only and **Edit** to reopen it.
 5. **Move between questions.** Use **Previous page** and **Next page**. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
-6. **Export the handout.** Select **Export PDF** and choose the current question or all questions. Include the full transcript or only passages with feedback. Pause recording if prompted, then choose **Save as PDF** in Chrome. Use A4 paper and turn off browser headers and footers.
+6. **Export the handout.** Select **Export PDF**, then choose **Save as PDF** in the Chrome print dialog. The handout includes every question that has text, with its corrections and alternatives. If you are still recording, ParlNote stops the recording and waits for the last words before it opens the dialog. Use A4 paper and turn off browser headers and footers.
 
 ## Speech recognition and privacy
 
@@ -57,4 +57,4 @@ ParlNote uses React, TypeScript, and Vite. It runs entirely in the browser and r
 
 To check a real microphone, say two short phrases. Edit the first while dictating a third, then verify that the edit and the new phrase both remain.
 
-The [development roadmap](ROADMAP.md#next-steps) outlines plans to simplify recording controls and let teachers reformulate a passage by selecting and replacing it.
+The [development roadmap](ROADMAP.md#next-steps) outlines a plan to let teachers reformulate a passage by selecting and replacing it.
