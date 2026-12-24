@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { installPack, PackNeeded, prepareSpeech, SpeechProblem, type Processing, type Quality } from './speech'
 
-type Phase = 'Ready' | 'Starting' | 'Listening' | 'Stopping' | 'Stopped' | 'Interrupted' | 'Installing' | 'Recognition unavailable'
+type Phase = 'Ready' | 'Starting' | 'Listening' | 'Pausing' | 'Paused' | 'Stopping' | 'Stopped' | 'Interrupted' | 'Installing' | 'Recognition unavailable'
 type Run = Awaited<ReturnType<typeof prepareSpeech>>
 
 export type SpeechSettings = { language: string; mode: Processing; unavailable?: boolean }
 
-export function useSpeech(
-  onFinal: (text: string) => void, onStop: () => void, settings: SpeechSettings, recordedMs: number, initialWarning: string,
-) {
+export function useSpeech(onFinal: (text: string) => void, settings: SpeechSettings, recordedMs: number, initialWarning: string) {
   const [language, setLanguage] = useState(settings.language)
   const [mode, setMode] = useState(settings.mode)
   const [phase, setPhase] = useState<Phase>(settings.unavailable ? 'Recognition unavailable' : 'Ready')
@@ -23,7 +21,7 @@ export function useSpeech(
   const heard = useRef(false)
   const failure = useRef<string | null>(null)
   const active = useRef<Run | null>(null)
-  const stopping = useRef(false)
+  const target = useRef<'Paused' | 'Stopped' | null>(null)
   const generation = useRef(0)
   const timeout = useRef<number | undefined>(undefined)
 
@@ -60,7 +58,7 @@ export function useSpeech(
     const run = active.current
     window.clearTimeout(timeout.current)
     timeout.current = window.setTimeout(() => {
-      if (stopping.current) warn('Recognition did not finish in time.')
+      if (target.current) warn('Recognition did not finish in time.')
       finish()
       run?.abort()
     }, 4000)
@@ -74,11 +72,9 @@ export function useSpeech(
     freezeTimer()
     setInterim('')
     setBasic(false)
-    // Review replaces the text field, so an accent still being composed never ends.
-    if (stopping.current) onStop()
-    setPhase(stopping.current ? 'Stopped' : 'Interrupted')
-    setMessage(error ?? (stopping.current ? '' : 'Recognition ended. Continue when you’re ready.'))
-    stopping.current = false
+    setPhase(target.current ?? 'Interrupted')
+    setMessage(error ?? (target.current ? '' : 'Recognition ended. Resume when you’re ready.'))
+    target.current = null
   }
 
   function resetNotice() {
@@ -101,7 +97,7 @@ export function useSpeech(
       }
       const run = await prepareSpeech(language, mode, {
         started() {
-          if (!current() || stopping.current) return
+          if (!current() || target.current) return
           since.current = performance.now()
           heard.current = true
           setWarning('')
@@ -112,7 +108,7 @@ export function useSpeech(
           if (!current()) return
           failure.current = message
           setMessage(message)
-          if (stopping.current) {
+          if (target.current) {
             if (code !== 'no-speech') warn('Recognition stopped early.')
             return
           }
@@ -138,12 +134,12 @@ export function useSpeech(
     }
   }
 
-  function stop() {
-    stopping.current = true
+  function stop(pause = false) {
+    target.current = pause ? 'Paused' : 'Stopped'
     freezeTimer()
     const run = active.current
     if (!run) return finish()
-    setPhase('Stopping')
+    setPhase(pause ? 'Pausing' : 'Stopping')
     // Let stop() deliver pending finals before invalidating the run.
     limitWait()
     try { run.stop() } catch { warn('Recognition stopped early.'); finish(); run.abort() }
@@ -154,6 +150,6 @@ export function useSpeech(
     dismissWarning: () => setWarning(''),
     chooseMode(next: Processing) { setMode(next); resetNotice() },
     chooseLanguage(next: string) { setLanguage(next); resetNotice() },
-    busy: ['Starting', 'Stopping', 'Installing'].includes(phase),
+    busy: ['Starting', 'Pausing', 'Stopping', 'Installing'].includes(phase),
   }
 }
