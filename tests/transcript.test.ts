@@ -200,6 +200,14 @@ describe('edits on blank lines and repeated sentences', () => {
     expect(handout(annotate(doc, { start: 3, end: 4 }, 'Reformulate', 'Et puis ?'), false)).toHaveLength(3)
   })
 
+  it('prints a sentence that was deleted in full', () => {
+    expect(handout(type(documentText('A.\nB.'), '\nB.', 0), false)).toHaveLength(2)
+  })
+
+  it('marks a blank line that was deleted', () => {
+    expect(additions(type(documentText('A.\n\nB.'), 'A.\nB.', 3))).toEqual(['-'])
+  })
+
   it('marks only the line or the repeated sentence that was edited', () => {
     const lines = type(documentText('Un.\nDeux.\nTrois.'), 'Un.\nDeux mots.\nTrois.', 13)
     expect(lines.edits).toEqual([{ start: 4, end: 9, intent: 'Correct', text: 'Deux mots.' }])

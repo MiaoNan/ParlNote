@@ -362,6 +362,20 @@ test('words typed on a blank line stay as an addition and print', async ({ page 
   expect(await review.textContent()).toBe('A bon.\n\nBonjour.')
 })
 
+test('a line break added after a sentence prints the sentence once', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('textbox').fill('A bon.\n\nBonjour.')
+  await page.getByText('Review text').click()
+  const review = page.locator('.review')
+  await review.press('Control+Home')
+  await review.press('End')
+  await review.press('Enter')
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  expect(await review.textContent()).toBe('A bon.\n\n\nBonjour.')
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  await expect(page.locator('.print-only section')).toHaveText(['A bon.', 'Bonjour.'])
+})
+
 test('finish, edit and navigate keep separate documents and undo histories', async ({ page }, info) => {
   const review = await correctedSentence(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })

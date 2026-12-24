@@ -68,7 +68,7 @@ export function Export({ pages, index, mic, dialog }: {
         {passages.map(part => <section key={part.start}>
           {part.timestampMs != null && <time>{time(part.timestampMs)}</time>}
           <div><div className="sentence" lang="fr"><PassageText doc={doc} passage={part} /></div>
-            {part.pieces.some(p => p.edit) &&
+            {cleanText(doc, part).trim() !== doc.text.slice(part.start, part.end).trim() &&
               <div className="clean"><b>Corrected</b> <span lang="fr">{cleanText(doc, part).trim()}</span></div>}
           </div>
         </section>)}
