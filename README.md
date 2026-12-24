@@ -1,36 +1,60 @@
 # ParlNote
 
-A single-user, in-memory example for live French dictation and teacher corrections. Reloading clears all questions. Choose **Try example** on an empty page to explore a sample handout. There is no session manager or application backend.
+**English** · [简体中文](README.zh-CN.md) · [Français](README.fr.md)
+
+ParlNote is a web application for teaching spoken French. It transcribes learners’ responses in real time and lets teachers mark corrections and suggest alternative phrasing directly in the transcript. Teachers can export the annotated transcript as a PDF so learners can review each answer alongside the feedback.
+
+![ParlNote showing grammar corrections in a French transcript and a suggested reformulation below the original sentence](image.png)
+
+## Giving feedback
+
+ParlNote keeps transcription errors separate from language corrections. You make all three kinds of edits directly in the transcript.
+
+| Mode | When to use it | Example |
+| --- | --- | --- |
+| **Fix transcript** | The speech recognizer misheard a word. Update the transcript without marking a learner error. | The learner said *Lyon*, but the transcript reads *Lille*. Replace *Lille* with *Lyon*. |
+| **Correct** | The learner made a grammar or vocabulary error. The transcript shows deletions in red and additions in green. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
+| **Reformulate** | Offer another way to express the same idea. The suggestion appears below the sentence. Existing corrections stay in place. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
 
 ## Run locally
 
-Use Node.js 22 or 24 and npm. From the project directory run
+Use Node.js 22 or 24, npm, and desktop Chrome. Run these commands from the project directory.
 
 ```sh
 npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Open the URL printed by Vite in desktop Chrome. Once dependencies are installed, only the second command is needed.
+Open the local URL shown by Vite. On subsequent runs, only the second command is needed. Choose **Try example** on a blank page to explore the annotated transcript shown above without a microphone.
 
-## Current workflow
+## Using ParlNote in a lesson
 
-1. Type anywhere in the continuous transcript, or click **Start recording**. Chrome's Web Speech API checks the selected French locale. **On-device only** requires local support. **Set up & start** allows a language pack download if needed. Some devices only support short phrases. Selecting **Browser service** explicitly allows the browser to send audio to its speech provider. The app never saves audio.
-2. While recording or paused, edit earlier text directly. These changes fix what the learner said. Final results append to the end. The changing interim result stays in the footer. Press Enter to start a new paragraph. Undo preserves subsequent dictation.
-3. Click **Stop** to review, or **Review text** after typing manually. In **Correct**, replace *à le* with *au* in *Je vais à le cinéma.* The red struck-through words are protected. Edit the current wording directly.
-4. Select **Reformulate** to start with *Je vais au cinéma.* without correction marks. Edit in place to add a green alternative. Erase that alternative to return to the corrected sentence. **Correct** shows the marks again.
-5. **Original** shows the verified transcript. **Corrections** returns to review. Choose **Fix transcript** to change the verified text. A change to an annotated passage clears the affected annotations. Undo restores them.
-6. **Finish** stops dictation and locks the question for reading. **Edit** reopens it. Use **Previous page** and **Next page** to move between questions. Advancing from the last question creates a blank one. Each has its own text, annotations and undo history.
-7. **Export PDF** lets you print all questions or just the current one, with either the full transcript or educational edits only. Pause recording if prompted, then choose **Save as PDF** in Chrome. Use A4 and turn off browser headers and footers.
+1. **Capture an answer.** Choose **French (France)** or **French (Canada)** and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening or paused.
+2. **Review the wording.** Select **Stop** after dictation or **Review text** after typing. **Correct** is active by default. Edit the current wording directly. Red strikethroughs are protected.
+3. **Suggest an alternative.** Select **Reformulate** to work from the corrected sentence with the revision marks hidden. Erase the green alternative to restore the corrected sentence. Return to **Correct** to see the marks again.
+4. **Compare and finish.** Switch between **Original** and **Corrections** to review the feedback. Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Finish** to make the question read-only and **Edit** to reopen it.
+5. **Move between questions.** Use **Previous page** and **Next page**. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
+6. **Export the handout.** Select **Export PDF** and choose the current question or all questions. Include the full transcript or only passages with feedback. Pause recording if prompted, then choose **Save as PDF** in Chrome. Use A4 paper and turn off browser headers and footers.
 
-## Planned changes
+## Speech recognition and privacy
 
-The [next steps](ROADMAP.md#next-steps) cover automatic reformulation when you replace selected text during review and a simpler recording toolbar. The current version still uses the **Reformulate** button and shows **Pause** and **Stop** together while recording.
+ParlNote uses the browser’s Web Speech API and does not store audio. Typed input works without speech recognition.
 
-## Check the example
+- **On-device only** is the default. It requires local recognition support for the selected French locale. If prompted, choose **Set up & start** to download the language pack. Some devices support only short phrases.
+- **Browser service** is optional. If you select it, the browser may send audio to its speech provider for processing.
 
-- `npm test` runs the French comparison, history and speech adapter tests.
-- `npm run test:browser` uses an installed desktop Chrome, a separate local server on port 5185 and synthetic recognition events. It checks the live editor and produces temporary print samples under `test-results/`. It never needs a microphone.
-- `npm run build` type-checks the project and builds the frontend.
+**Export before reloading or closing the tab.** ParlNote keeps all questions and edits in memory for the current tab only.
 
-The browser tests cannot establish real microphone quality or continuous recognition support on your device. To check manually, say two short phrases, change the first using **Fix transcript** as you speak again, then verify that both the edit and the new text remain.
+## Development
+
+ParlNote uses React, TypeScript, and Vite. It runs entirely in the browser and requires no application backend.
+
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run unit tests for French text comparison, edit history, and speech recognition. |
+| `npm run test:browser` | Run Playwright tests in desktop Chrome on port 5185 with simulated speech. Print samples go to `test-results/`. |
+| `npm run build` | Check TypeScript types and build the production frontend. |
+
+To check a real microphone, say two short phrases. Edit the first while dictating a third, then verify that the edit and the new phrase both remain.
+
+The [development roadmap](ROADMAP.md#next-steps) outlines plans to simplify recording controls and let teachers reformulate a passage by selecting and replacing it.
