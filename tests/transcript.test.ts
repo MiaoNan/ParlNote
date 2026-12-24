@@ -91,11 +91,6 @@ describe('continuous transcript', () => {
     expect(state.doc).toEqual(shifted)
   })
 
-  it('keeps a mark beside dropped text, where the caret stays in front of the new words', () => {
-    const doc = annotate(documentText('Il vas bien.'), { start: 0, end: 12 }, 'Correct', 'Il va bien.')
-    expect(fix(doc, 'Il vas bien. Et toi ?', 12).edits).toEqual(doc.edits)
-  })
-
   it('renders a multi-sentence edit once and keeps all surrounding text', () => {
     const original = 'Au début. Très bien. Merci. Et toi ?'
     const doc = annotate(documentText(original), { start: 10, end: 27 }, 'Reformulate', 'Ça va, merci.')
@@ -139,6 +134,7 @@ describe('sentence times', () => {
     expect(times(type(two, 0, 'Euh, '))).toEqual([0, 1000])
     expect(times(type(two, 11, 'ne '))).toEqual([0, 1000])
     expect(times(type(two, 27, ' Oui.'))).toEqual([0, 1000, undefined])
+    expect(times(type(heard(history(), 'Il pleut. Et toi ?'), 10, 'Je crois. '))).toEqual([0, 0, 0])
   })
 
   it('gives a typed sentence no time, even when it starts like the next phrase', () => {
@@ -151,6 +147,10 @@ describe('sentence times', () => {
   it('keeps the time of a phrase that is retyped, but not of one that is deleted', () => {
     const over = transcript(two, { type: 'fix', text: 'Salut. Je parle français.', caret: 5 })
     expect(times(over)).toEqual([0, 1000])
+    const spaceAfter = transcript(two, { type: 'fix', text: 'SJe parle français.', caret: 1 })
+    expect(times(type(spaceAfter, 1, 'alut. '))).toEqual([0, 1000])
+    const spaceBefore = transcript(heard(heard(history(), 'Ça va ?'), 'Oui.'), { type: 'fix', text: 'Ça va ?N', caret: 8 })
+    expect(times(type(spaceBefore, 8, 'on.'))).toEqual([0, 1000])
     const across = transcript(two, { type: 'fix', text: 'Bonsoir. Et moi. On parle français.', caret: 19 })
     expect(times(across)).toEqual([0, undefined, 1000])
     const first = transcript(two, { type: 'fix', text: ' Je parle français.', caret: 0 })

@@ -45,30 +45,33 @@ export function overlaps(a: Span, b: Span) {
 
 // Browser selections and JS strings both use UTF-16 offsets. The selection
 // hint disambiguates edits to repeated words, e.g. deleting the first "oui".
+// Typed text ends at the caret, so it starts its own length before it.
 export function fix(doc: DocumentText, text: string, caret = text.length): DocumentText {
   const old = doc.text
   if (text === old) return doc
   const delta = text.length - old.length
   let start = 0
-  // Typed words end at the caret. "Je" typed in front of "Je" is the new one.
-  while (start < Math.min(caret, caret - delta) && old[start] === text[start]) start++
+  while (start < Math.min(caret - Math.max(delta, 0), old.length, text.length) && old[start] === text[start]) start++
   let end = old.length
   while (end > start && end + delta > start && old[end - 1] === text[end + delta - 1]) end--
-  // Dropped words start at the caret instead.
-  while (start < Math.min(end, end + delta) && old[start] === text[start]) start++
   const edits: Edit[] = []
   for (const edit of doc.edits) {
     if (edit.end <= start) edits.push(edit)
     else if (edit.start >= end) edits.push({ ...edit, start: edit.start + delta, end: edit.end + delta })
     // A changed baseline invalidates only intersecting teaching marks.
   }
+  // A phrase is often selected together with the space beside it.
+  const cut = old.slice(start, end)
+  const from = end - cut.trimStart().length, to = start + cut.trimEnd().length
   const speech = doc.speech.map(item => {
     // Words that replace part of a phrase, or land inside it, belong to it.
-    const inside = overlaps(item, { start, end }) && item.start <= start && item.end >= end
+    if (overlaps(item, { start: from, end: to }) && item.start <= from && item.end >= to) {
+      return { ...item, start: Math.min(item.start, start), end: Math.max(item.end, end) + delta }
+    }
     return {
       ...item,
-      start: inside || item.start < start ? item.start : Math.max(item.start, end) + delta,
-      end: inside || item.end > end ? item.end + delta : Math.min(item.end, start),
+      start: item.start < start ? item.start : Math.max(item.start, end) + delta,
+      end: item.end > end ? item.end + delta : Math.min(item.end, start),
     }
   })
   return { text, edits, speech }
