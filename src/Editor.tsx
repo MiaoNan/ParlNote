@@ -16,12 +16,16 @@ export function TranscriptField({ text, update, composing }: {
     setAway(el.scrollHeight - el.clientHeight - el.scrollTop >= 24)
   }
 
-  useLayoutEffect(follow, [])
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(follow)
+    observer.observe(input.current!)
+    return () => observer.disconnect()
+  }, [])
 
   useLayoutEffect(() => {
     const el = input.current!
     const previous = el.value
-    if (text === previous) return
+    if (text === previous) return follow()
     const { selectionStart, selectionEnd, selectionDirection, scrollTop } = el
     const atBottom = el.scrollHeight - el.clientHeight - scrollTop < 24
     const reading = document.activeElement === el && (selectionStart !== selectionEnd || selectionEnd < previous.length)

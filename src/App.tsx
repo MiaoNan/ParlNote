@@ -60,7 +60,7 @@ function Workspace({ questions, index, settings, move }: {
   const transition = useRef<'finish' | -1 | 1 | null>(null)
   const hasText = !!doc.text.trim()
   const reviewing = (review || finished) && hasText
-  const notice = reviewing ? '' : removalNotice(current)
+  const notice = removalNotice(current)
 
   function elapsed() {
     return duration.current + (origin.current === null ? 0 : performance.now() - origin.current)
@@ -192,10 +192,7 @@ function Workspace({ questions, index, settings, move }: {
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
               {example && !finished && <button className="example" aria-label="Clear example"
-                onClick={() => {
-                  update('', 0)
-                  dispatch({ type: 'dismiss' })
-                }}>Example <X size={13} /></button>}
+                onClick={() => dispatch({ type: 'clear' })}>Example <X size={13} /></button>}
             </div>
             <div className="sheet-actions">
               {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">

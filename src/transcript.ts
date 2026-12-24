@@ -184,15 +184,15 @@ export function handout(doc: DocumentText, only: boolean) {
     : doc.text.slice(p.start, p.end).trim())
 }
 
-export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[] }
+export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[]; dismissed: Edit[] }
 export type Action =
   | { type: 'speech'; result: Final }
   | { type: 'fix'; text: string; caret?: number }
   | { type: 'teach'; intent: Intent; text: string; caret: number }
-  | { type: 'undo' | 'redo' | 'example' | 'dismiss' }
+  | { type: 'undo' | 'redo' | 'example' | 'clear' | 'dismiss' }
 
 export function history(doc = documentText()): History {
-  return { doc, past: [], future: [] }
+  return { doc, past: [], future: [], dismissed: [] }
 }
 
 // Speech never consumes an undo step. Reapply just the finals received
@@ -202,33 +202,36 @@ function restore(snapshot: DocumentText, current: DocumentText) {
 }
 
 export function transcript(state: History, action: Action): History {
-  const { doc, past, future } = state
+  const { doc, past, future, dismissed } = state
   if (action.type === 'speech') return { ...state, doc: append(doc, action.result) }
-  if (action.type === 'dismiss') {
-    const quiet = (item: DocumentText) => ({ ...item, removed: [] })
-    return { doc: quiet(doc), past: past.map(quiet), future: future.map(quiet) }
-  }
+  if (action.type === 'dismiss') return { ...state, dismissed: doc.removed }
   if (action.type === 'undo') {
     const last = past.at(-1)
     if (!last) return state
-    return { doc: restore(last, doc), past: past.slice(0, -1), future: [...future, doc] }
+    return {
+      doc: restore(last, doc), past: past.slice(0, -1), future: [...future, doc],
+      // Redo can remove the restored feedback again, which needs a new notice.
+      dismissed: dismissed.filter(edit => last.removed.includes(edit)),
+    }
   }
   if (action.type === 'redo') {
     const last = future.at(-1)
     if (!last) return state
-    return { doc: restore(last, doc), past: [...past, doc], future: future.slice(0, -1) }
+    return { ...state, doc: restore(last, doc), past: [...past, doc], future: future.slice(0, -1) }
   }
   const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
     : action.type === 'teach' ? teach(doc, action.text, action.intent, action.caret)
-    : { ...exampleDocument(), speech: doc.speech }
+    // Clearing the example is a request, so its feedback doesn't count as removed.
+    : action.type === 'clear' ? { ...fix(doc, ''), removed: doc.removed }
+    : { ...exampleDocument(), speech: doc.speech, removed: doc.removed }
   if (next === doc) return state
-  return { doc: next, past: [...past.slice(-99), doc], future: [] }
+  return { ...state, doc: next, past: [...past.slice(-99), doc], future: [] }
 }
 
-// Each document carries what fixes have removed since the last dismissal, so
-// Undo and Redo also bring back the notice that belongs to that wording.
-export function removalNotice({ doc, past }: History) {
-  const { removed } = doc
+// Each document carries what fixes have removed from it, so Undo and Redo
+// also bring back the notice that belongs to that wording.
+export function removalNotice({ doc, past, dismissed }: History) {
+  const removed = doc.removed.filter(edit => !dismissed.includes(edit))
   if (!removed.length) return ''
   const corrections = removed.filter(edit => edit.intent === 'Correct').length
   const alternatives = removed.length - corrections
@@ -238,6 +241,5 @@ export function removalNotice({ doc, past }: History) {
   // Every keystroke is an undo step, so a long fix can outlast the history.
   const oldest = past[0] ?? doc
   const lost = removed.some(edit => oldest.removed.includes(edit))
-  return `Your changes removed ${names.join(' and ')}.` +
-    (lost ? '' : ` Undo restores ${removed.length > 1 ? 'them' : 'it'}.`)
+  return `Removed ${names.join(' and ')}.` + (lost ? '' : ' Undo to restore.')
 }

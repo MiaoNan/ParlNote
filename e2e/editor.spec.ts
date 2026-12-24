@@ -138,15 +138,17 @@ test('an early phrase stays editable while speech arrives in 1,000 sentences', a
   heard[2] = 'On va à le marché.'
   const emit = (texts: string[], interim: string) =>
     page.evaluate(([texts, interim]) => window.fake.emit(texts, interim), [texts, interim] as const)
-  await emit(heard, 'Et')
+  const said = [heard.join(' '), 'Merci.', 'Salut.', 'Salut.']
+  await emit(said.slice(0, 1), 'Et')
   const input = page.getByRole('textbox')
-  await expect(input).toHaveValue(heard.join(' '))
+  await expect(input).toHaveValue(said[0])
   await input.evaluate((t: HTMLTextAreaElement) => {
     const start = t.value.indexOf('Paris')
     t.focus()
     t.setSelectionRange(start, start + 5)
   })
-  await emit(heard, 'Et puis')
+  await emit(said.slice(0, 2), 'Et puis')
+  await expect(input).toHaveValue(said.slice(0, 2).join(' '))
   await page.keyboard.insertText('Bordeaux')
   const state = () => input.evaluate((t: HTMLTextAreaElement) =>
     [t.value.slice(t.selectionStart, t.selectionEnd), t.selectionDirection, t.scrollTop, document.activeElement === t])
@@ -155,15 +157,14 @@ test('an early phrase stays editable while speech arrives in 1,000 sentences', a
     t.setSelectionRange(end - 8, end, 'backward')
     t.scrollTop = 30
   })
-  const later = [...heard, 'Salut.', 'Salut.']
-  await emit(later.slice(0, 1001), 'Encore')
-  await emit(later, 'Encore une')
+  await emit(said.slice(0, 3), 'Encore')
+  await emit(said, 'Encore une')
   await expect(page.getByText('Encore une')).toBeVisible()
-  const fixed = later.join(' ').replace('Paris', 'Bordeaux')
+  const fixed = said.join(' ').replace('Paris', 'Bordeaux')
   await expect(input).toHaveValue(fixed)
   expect(await state()).toEqual(['Bordeaux', 'backward', 30, true])
   await page.keyboard.press('Control+z')
-  await expect(input).toHaveValue(later.join(' '))
+  await expect(input).toHaveValue(said.join(' '))
   await page.keyboard.press('Control+Shift+z')
   await expect(input).toHaveValue(fixed)
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -177,7 +178,7 @@ test('an early phrase stays editable while speech arrives in 1,000 sentences', a
   await page.keyboard.type('au')
   await expect(review.locator('del')).toHaveText('à le')
   await expect(review.locator('ins')).toHaveText('au')
-  await expect(review).toContainText('numéro 1000. Salut. Salut.')
+  await expect(review).toContainText('numéro 1000. Merci. Salut. Salut.')
 })
 
 test('resuming a long transcript offers its end at once, a short one does not', async ({ page }) => {
@@ -199,6 +200,27 @@ test('resuming a long transcript offers its end at once, a short one does not', 
   expect(await input.evaluate(el => el.scrollTop)).toBe(0)
   await jump.click()
   await expect(jump).toHaveCount(0)
+  await stop.click()
+  await start.click()
+  await expect(jump).toBeVisible()
+  await input.press('Control+a')
+  await page.keyboard.type('Oui.')
+  await expect(input).toHaveValue('Oui.')
+  await expect(jump).toHaveCount(0)
+})
+
+test('jump to latest follows the size of the window', async ({ page }) => {
+  await page.goto('/')
+  const input = page.locator('textarea')
+  const jump = page.getByRole('button', { name: 'Jump to latest' })
+  await input.fill('Oui.\n'.repeat(15))
+  await page.getByRole('button', { name: 'Review text' }).click()
+  await page.getByRole('button', { name: 'Fix transcript' }).click()
+  await expect(jump).toBeVisible()
+  await page.setViewportSize({ width: 1366, height: 1300 })
+  await expect(jump).toHaveCount(0)
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await expect(jump).toBeVisible()
 })
 
 test('select a phrase across speech results and correct only the selection', async ({ page }, info) => {
@@ -397,9 +419,9 @@ test('a fix that removes feedback says so once until undo or review', async ({ p
   await page.evaluate(() => window.fake.emit([], 'Et puis'))
   const input = page.locator('textarea')
   const footer = page.locator('footer')
-  const notice = 'Your changes removed a correction. Undo restores it.'
+  const notice = 'Removed a correction. Undo to restore.'
   await expect(footer).toContainText('Et puis')
-  await expect(footer).not.toContainText('removed')
+  await expect(footer).not.toContainText('Removed')
   await footer.locator('[aria-live]').evaluate(el => {
     const said: (string | null)[] = []
     Object.assign(window, { said })
@@ -421,15 +443,26 @@ test('a fix that removes feedback says so once until undo or review', async ({ p
   await expect(page.getByText(notice)).toBeVisible()
   await page.keyboard.press('Control+z')
   await expect(input).toHaveValue('Je vais à le cinéma à Lille.')
-  await expect(footer).not.toContainText('removed')
+  await expect(footer).not.toContainText('Removed')
   await page.keyboard.press('Control+Shift+z')
   await expect(page.getByText(notice)).toBeVisible()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.locator('.review')).toHaveText('Je vais à le cinéma à L.')
-  await expect(footer).not.toContainText('removed')
+  await expect(footer).not.toContainText('Removed')
   await page.getByRole('button', { name: 'Fix transcript' }).click()
   await expect(input).toBeVisible()
-  await expect(footer).not.toContainText('removed')
+  await expect(footer).not.toContainText('Removed')
+  // Redo removes the restored correction again, here and in review.
+  await page.keyboard.press('Control+z')
+  await expect(input).toHaveValue('Je vais à le cinéma à Lille.')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(page.getByText(notice)).toBeVisible()
+  await page.getByRole('button', { name: 'Review text' }).click()
+  await expect(footer).not.toContainText('Removed')
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('ins')).toHaveText('au')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(page.getByText(notice)).toBeVisible()
 })
 
 test('a removal notice does not follow a page change, and clearing the example gives none', async ({ page }) => {
@@ -441,18 +474,22 @@ test('a removal notice does not follow a page change, and clearing the example g
   const example = await input.inputValue()
   await page.getByRole('button', { name: 'Clear example' }).click()
   await expect(input).toHaveValue('')
-  await expect(footer).not.toContainText('removed')
+  await expect(footer).not.toContainText('Removed')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(input).toHaveValue(example)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => document.fonts.ready)
+  const box = await input.boundingBox()
   await input.fill('')
-  await expect(footer).toContainText('Your changes removed 3 corrections and an alternative. Undo restores them.')
+  await expect(footer).toContainText('Removed 3 corrections and an alternative. Undo to restore.')
+  expect(await input.boundingBox()).toEqual(box)
   await input.fill('Bonjour.')
-  await expect(footer).toContainText('Your changes removed 3 corrections')
+  await expect(footer).toContainText('Removed 3 corrections')
   await page.getByRole('button', { name: 'Next page' }).click()
   await expect(input).toHaveValue('')
   await page.getByRole('button', { name: 'Previous page' }).click()
   await expect(input).toHaveValue('Bonjour.')
-  await expect(footer).not.toContainText('removed')
+  await expect(footer).not.toContainText('Removed')
 })
 
 test('edit returns to fixing the transcript when the question was finished there', async ({ page }) => {
@@ -474,11 +511,11 @@ test('edit returns to fixing the transcript when the question was finished there
   await button('Edit').click()
   await expect(input).toHaveValue('Bonjour. Je vais à le cinéma.')
   await input.fill('Bonjour. Je vais à la mer.')
-  await expect(page.locator('footer')).toContainText('removed a correction')
+  await expect(page.locator('footer')).toContainText('Removed a correction')
   await button('Finish').click()
   await button('Edit').click()
   await expect(input).toHaveValue('Bonjour. Je vais à la mer.')
-  await expect(page.locator('footer')).not.toContainText('removed')
+  await expect(page.locator('footer')).not.toContainText('Removed')
 })
 
 test('finish, edit and navigate keep separate documents and undo histories', async ({ page }, info) => {
