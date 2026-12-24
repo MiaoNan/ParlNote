@@ -45,8 +45,9 @@ export function TranscriptField({ text, update, composing }: {
         update(e.currentTarget.value, e.currentTarget.selectionStart)
         composing(false)
       }}
-      onChange={e => {
-        if (!(e.nativeEvent as InputEvent).isComposing) update(e.target.value, e.target.selectionStart)
+      // React's onChange misses an edit that returns to the text from before setRangeText.
+      onInput={e => {
+        if (!(e.nativeEvent as InputEvent).isComposing) update(e.currentTarget.value, e.currentTarget.selectionStart)
       }} />
     {away && <button className="secondary jump" onClick={() => {
       const el = input.current!

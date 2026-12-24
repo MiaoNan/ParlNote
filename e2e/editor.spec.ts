@@ -121,6 +121,16 @@ test('one live field keeps selection, scroll, undo and baseline across pause and
   await expect(page.getByText('Reformulate', { exact: true })).toBeVisible()
 })
 
+test('a dictated phrase deleted by the teacher does not come back with the next one', async ({ page }) => {
+  await fakeSpeech(page)
+  const input = page.getByRole('textbox')
+  await page.evaluate(() => window.fake.emit(['Mauvaise phrase.']))
+  await expect(input).toHaveValue('Mauvaise phrase.')
+  await input.fill('')
+  await page.evaluate(() => window.fake.emit(['Mauvaise phrase.', 'Bonjour.']))
+  await expect(input).toHaveValue('Bonjour.')
+})
+
 test('select a phrase across speech results and correct only the selection', async ({ page }, info) => {
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.emit(['Hier, je suis allé à', 'le marché.', 'Ensuite, je suis rentré.']))
