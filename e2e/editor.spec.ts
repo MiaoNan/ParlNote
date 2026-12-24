@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
 async function select(review: Locator, text: string) {
   await review.evaluate(async (el: HTMLElement, text) => {
@@ -556,6 +557,73 @@ test('a long document prints rows outside the viewport', async ({ page }, info) 
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
   await expect(page.locator('.print-only section')).toHaveCount(60)
   await expect(page.locator('.print-only section').last()).toContainText('numéro 60.')
+})
+
+async function savedPdf(page: Page, path: string) {
+  await page.evaluate(() => document.fonts.ready)
+  const data = new Uint8Array(await page.pdf({ path, preferCSSPageSize: true }))
+  const pdf = await getDocument({ data }).promise
+  const sheets = []
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const sheet = await pdf.getPage(n)
+    const { items } = await sheet.getTextContent()
+    const text = items.map(item => 'str' in item ? item.str + (item.hasEOL ? ' ' : '') : '').join('')
+    sheets.push({ width: sheet.view[2], height: sheet.view[3], text: text.replace(/\s+/g, ' ') })
+  }
+  return sheets
+}
+
+test('a short lesson saves as one A4 page with its accents', async ({ page }, info) => {
+  const answer = "Où êtes-vous allés, Zoé ? Ça m'a plu : l'été à Nîmes, le cœur léger, déjà août…"
+  await page.goto('/')
+  await page.getByRole('textbox').fill(answer)
+  const sheets = await savedPdf(page, info.outputPath('short.pdf'))
+  expect(sheets).toHaveLength(1)
+  // 210 by 297 mm in points. Chrome rounds to whole pixels.
+  expect(Math.abs(sheets[0].width - 595.3)).toBeLessThan(1.5)
+  expect(Math.abs(sheets[0].height - 841.9)).toBeLessThan(1.5)
+  expect(sheets[0].text).toContain('Question 1')
+  for (const sentence of answer.split(/(?<=\?) /)) expect(sheets[0].text).toContain(sentence)
+})
+
+test('a long lesson saves every sentence, even one longer than a page', async ({ page }, info) => {
+  await page.goto('/')
+  const field = page.getByRole('textbox')
+  const rows = Array.from({ length: 60 }, (_, i) => `Voici la phrase numéro ${i + 1}.`)
+  await field.fill(rows.join(' '))
+  const sheets = await savedPdf(page, info.outputPath('sentences.pdf'))
+  expect(sheets).toHaveLength(4)
+  expect(sheets[0].text).toContain(rows[0])
+  expect(sheets[3].text).toContain(rows[59])
+  const text = sheets.map(sheet => sheet.text).join(' ')
+  for (const row of rows) expect(text).toContain(row)
+
+  const sentence = 'Voici ' + Array.from({ length: 900 }, (_, i) => `mot${i + 1}`).join(' ') + '.'
+  await field.fill(`Avant. ${sentence} Après.`)
+  const oversize = await savedPdf(page, info.outputPath('oversize.pdf'))
+  expect(oversize.filter(sheet => sheet.text.includes('mot')).length).toBeGreaterThan(1)
+  expect(oversize.map(sheet => sheet.text).join(' ').replace(/\s+/g, ' ')).toContain(`Avant. ${sentence} Après.`)
+})
+
+test('print shows edits without color and leaves out an empty question', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Try example').click()
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await page.getByRole('textbox').fill(' \n')
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await page.getByRole('textbox').fill('Troisième réponse.')
+  await page.emulateMedia({ media: 'print' })
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  await expect(page.locator('.print-question h2')).toHaveText(['Question 1', 'Question 3'])
+  const handout = page.locator('.print-only')
+  for (const mark of await handout.locator('del').all()) await expect(mark).toHaveCSS('text-decoration-line', 'line-through')
+  for (const mark of await handout.locator('ins').all()) await expect(mark).toHaveCSS('text-decoration-line', 'underline')
+  await expect(handout.locator('section del').first()).toBeVisible()
+  await expect(handout.locator('section ins').first()).toBeVisible()
+  await expect(handout.locator('.clean b')).toHaveText(['Corrected', 'Corrected', 'Corrected'])
+  await expect(handout.locator('.clean b').first()).toBeVisible()
+  await expect(handout.locator('.alt-label')).toHaveText(/Reformulation/)
+  await expect(handout.locator('.alt-label')).toBeVisible()
 })
 
 test('a missing local API cannot start a remote service', async ({ page }) => {
@@ -1522,4 +1590,125 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
   await expect(page.getByRole('alert')).toBeVisible()
   expect((await review.boundingBox())!.y).toBeGreaterThan(field.y)
   await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
+})
+
+async function printedDuration(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  const text = await page.locator('.print-only').textContent()
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+  return /Duration ([\d:]+)/.exec(text!)![1]
+}
+
+// The page's clock then moves only when a test calls runFor().
+async function holdClock(page: Page) {
+  await page.clock.install({ time: 0 })
+  await page.clock.pauseAt(1000)
+}
+
+test('the example does not count until it is edited', async ({ page }) => {
+  await holdClock(page)
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Try example').click()
+  await page.clock.runFor(10_000)
+  await button('Next page').click()
+  await button('Previous page').click()
+  await page.clock.runFor(10_000)
+  await button('Finish').click()
+  await button('Edit').click()
+  await page.clock.runFor(10_000)
+  await button('Clear example').click()
+  await page.clock.runFor(10_000)
+  await button('Undo').click()
+  await page.clock.runFor(10_000)
+  expect(await printedDuration(page)).toBe('00:00')
+  await button('Review text').click()
+  await page.locator('.review').press('End')
+  await page.keyboard.insertText(' et du pain')
+  await page.clock.runFor(5000)
+  expect(await printedDuration(page)).toBe('00:05')
+})
+
+test('a reformulation starts the clock, and only reading one does not', async ({ page }) => {
+  await holdClock(page)
+  await page.goto('/')
+  await page.getByText('Try example').click()
+  await page.locator('.rewritten').click()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(10_000)
+  expect(await printedDuration(page)).toBe('00:00')
+  await page.locator('.rewritten').click()
+  await page.keyboard.type(' Vraiment')
+  await page.clock.runFor(5000)
+  await page.keyboard.type('.')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(5000)
+  expect(await printedDuration(page)).toBe('00:10')
+})
+
+test('listening time stops with listening, and duration runs until Finish and adds up', async ({ page }) => {
+  await holdClock(page)
+  await fakeSpeech(page)
+  const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
+  const timer = page.getByLabel('Recording time')
+  await page.clock.runFor(3000)
+  await expect(timer).toHaveText('00:03')
+  await page.evaluate(() => window.fake.onend())
+  await expect(page.getByText('Interrupted', { exact: true })).toBeVisible()
+  await page.clock.runFor(10_000)
+  await expect(timer).toHaveText('00:03')
+
+  await button('Next page').click()
+  await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
+  await page.clock.runFor(60_000)
+  await page.getByRole('textbox').fill('Deuxième réponse.')
+  await page.clock.runFor(4000)
+  expect(await printedDuration(page)).toBe('00:04')
+
+  // Question 1 has no text yet, but its clock has started.
+  await button('Previous page').click()
+  await expect(timer).toHaveText('00:03')
+  await page.clock.runFor(5000)
+  await page.getByRole('textbox').fill('Première réponse.')
+  await page.clock.runFor(2000)
+  expect(await printedDuration(page)).toBe('00:24')
+  await button('Finish').click()
+  await page.clock.runFor(30_000)
+  expect(await printedDuration(page)).toBe('00:24')
+  await button('Edit').click()
+  await page.clock.runFor(6000)
+  expect(await printedDuration(page)).toBe('00:30')
+
+  await button(/^(Start recording|Resume)$/).click()
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible()
+  await page.clock.runFor(2000)
+  await expect(timer).toHaveText('00:05')
+  await button('Stop').click()
+  await page.clock.runFor(8000)
+  await expect(timer).toHaveText('00:05')
+  expect(await printedDuration(page)).toBe('00:40')
+})
+
+test('the handout prints a time only beside spoken words', async ({ page }, info) => {
+  await holdClock(page)
+  await fakeSpeech(page)
+  await page.clock.runFor(1000)
+  await page.evaluate(() => window.fake.emit(['Bonjour.']))
+  await page.clock.runFor(2000)
+  await page.evaluate(() => window.fake.emit(['Bonjour.', 'Je parle français.']))
+  const field = page.getByRole('textbox')
+  await expect(field).toHaveValue('Bonjour. Je parle français.')
+  await field.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(9, 9) })
+  await page.keyboard.type('Je crois. Donc ')
+  await field.press('End')
+  await page.keyboard.type(' Et toi ?')
+  await expect(field).toHaveValue('Bonjour. Je crois. Donc Je parle français. Et toi ?')
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(page.locator('.review')).toBeVisible()
+  const [sheet] = await savedPdf(page, info.outputPath('times.pdf'))
+  expect(sheet.text).toContain('00:01 Bonjour. Je crois. 00:03 Donc Je parle français. Et toi ?')
+  await page.emulateMedia({ media: 'print' })
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  const edges = await page.locator('.print-only .sentence').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().left))
+  expect(edges).toEqual(Array(4).fill(edges[0]))
 })

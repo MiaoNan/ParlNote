@@ -257,10 +257,11 @@ function dropRepeats() {
 }
 
 // Floats over the page, so opening it never moves the transcript.
-function Reformulation({ draft, field, input, close, cancel }: {
+function Reformulation({ draft, field, input, begin, close, cancel }: {
   draft: Draft
   field: React.RefObject<HTMLDivElement | null>
   input: React.RefObject<HTMLTextAreaElement | null>
+  begin: () => void
   close: (next?: EventTarget | null) => void
   cancel: () => void
 }) {
@@ -322,7 +323,11 @@ function Reformulation({ draft, field, input, close, cancel }: {
     }}>
     <span className="alt-label">Reformulation</span>
     <textarea ref={input} aria-label="Reformulation text" lang="fr" spellCheck={false}
-      defaultValue={draft.text} onInput={place}
+      defaultValue={draft.text}
+      onInput={() => {
+        begin()
+        place()
+      }}
       onKeyDown={e => {
         if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
         e.preventDefault()
@@ -335,9 +340,11 @@ function Reformulation({ draft, field, input, close, cancel }: {
   </div>
 }
 
-export function Review({ doc, view, finished, update, reformulate }: {
+export function Review({ doc, view, finished, update, begin, reformulate }: {
   doc: DocumentText; view: View; finished: boolean
   update: (text: string, caret: number) => void
+  // The first key of an alternative. Reading one is not an edit.
+  begin: () => void
   reformulate: (range: Span, text: string) => void
 }) {
   const field = useRef<HTMLDivElement>(null)
@@ -368,6 +375,7 @@ export function Review({ doc, view, finished, update, reformulate }: {
         return
       }
       event.preventDefault()
+      begin()
       open(next)
     }
     el.addEventListener('beforeinput', beforeInput)
@@ -520,9 +528,10 @@ export function Review({ doc, view, finished, update, reformulate }: {
         if (!next) return commit()
         // The composition can't be cancelled, so put back what it replaced.
         draw(field.current!, doc, view, locked)
-        if (e.data) open(next)
-        else placeCaret(field.current!, selection.end)
+        if (!e.data) return placeCaret(field.current!, selection.end)
+        begin()
+        open(next)
       }} />
-    {draft && <Reformulation draft={draft} field={field} input={input} close={close} cancel={cancel} />}
+    {draft && <Reformulation draft={draft} field={field} input={input} begin={begin} close={close} cancel={cancel} />}
   </>
 }

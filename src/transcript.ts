@@ -8,7 +8,7 @@ type Final = { id: string; originalTranscript: string; timestampMs: number }
 export type DocumentText = {
   text: string
   edits: Edit[]
-  speech: (Final & { offset: number })[]
+  speech: (Final & Span)[]
 }
 
 export function documentText(text = ''): DocumentText {
@@ -100,11 +100,9 @@ function append(doc: DocumentText, result: Final): DocumentText {
   const phrase = result.originalTranscript.trim()
   if (!phrase) return doc
   const space = doc.text && !/[\s'’‑-]$/.test(doc.text) && !/^[.,…)’']/.test(phrase) ? ' ' : ''
-  const offset = doc.text.length + space.length
-  return {
-    ...doc, text: doc.text + space + phrase,
-    speech: [...doc.speech, { ...result, offset }],
-  }
+  const start = doc.text.length + space.length
+  const text = doc.text + space + phrase
+  return { ...doc, text, speech: [...doc.speech, { ...result, start, end: text.length }] }
 }
 
 export function overlaps(a: Span, b: Span) {
@@ -128,10 +126,19 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
     else if (edit.start >= end) edits.push({ ...edit, start: edit.start + delta, end: edit.end + delta })
     // A changed baseline invalidates only intersecting teaching marks.
   }
+  // A phrase is often selected together with the space beside it.
+  const cut = old.slice(start, end)
+  const from = end - cut.trimStart().length, to = start + cut.trimEnd().length
   const speech = doc.speech.map(item => {
-    if (item.offset < start) return item
-    const offset = item.offset < end ? start : item.offset + delta
-    return { ...item, offset }
+    // Words that replace part of a phrase, or land inside it, belong to it.
+    if (overlaps(item, { start: from, end: to }) && item.start <= from && item.end >= to) {
+      return { ...item, start: Math.min(item.start, start), end: Math.max(item.end, end) + delta }
+    }
+    return {
+      ...item,
+      start: item.start < start ? item.start : Math.max(item.start, end) + delta,
+      end: item.end > end ? item.end + delta : Math.min(item.end, start),
+    }
   })
   return { text, edits, speech }
 }
@@ -187,7 +194,7 @@ export type Passage = Span & { pieces: Piece[]; alternatives: Edit[]; timestampM
 // corrected wording is the editable layer. Alternatives sit beside it.
 export function passages(doc: DocumentText): Passage[] {
   const parts: Passage[] = []
-  let start = 0, editIndex = 0, source = -1, coveredUntil = 0
+  let start = 0, editIndex = 0, source = 0, coveredUntil = 0
   const edits: Edit[] = []
   for (const sentence of sentences.segment(doc.text)) {
     const end = sentence.index + sentence.segment.length
@@ -207,8 +214,14 @@ export function passages(doc: DocumentText): Passage[] {
       cursor = edit.end
     }
     if (cursor < end) pieces.push({ start: cursor, end })
-    while (source + 1 < doc.speech.length && doc.speech[source + 1].offset <= start) source++
-    parts.push({ start, end, pieces, alternatives, timestampMs: doc.speech[source]?.timestampMs })
+    let timestampMs: number | undefined
+    for (; source < doc.speech.length; source++) {
+      const phrase = doc.speech[source]
+      const shared = doc.text.slice(Math.max(start, phrase.start), Math.min(end, phrase.end))
+      if (/[\p{L}\p{N}]/u.test(shared)) timestampMs = phrase.timestampMs
+      if (timestampMs !== undefined || phrase.end > end) break
+    }
+    parts.push({ start, end, pieces, alternatives, timestampMs })
     edits.length = 0
     start = end
   }
@@ -340,7 +353,8 @@ export function transcript(state: History, action: Action): History {
   const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
     : action.type === 'teach' ? teach(doc, action.text, action.caret)
     : action.type === 'reformulate' ? annotate(doc, action.range, 'Reformulate', action.text)
-    : { ...exampleDocument(), speech: doc.speech }
+    // restore() counts the speech records, so keep them without any words.
+    : { ...exampleDocument(), speech: doc.speech.map(item => ({ ...item, start: 0, end: 0 })) }
   if (next === doc) return state
   return { doc: next, past: [...past.slice(-99), doc], future: [] }
 }

@@ -210,6 +210,88 @@ describe('continuous transcript', () => {
   })
 })
 
+describe('sentence times', () => {
+  const two = heard(heard(history(), 'Bonjour.'), 'Je parle français.')
+
+  function times({ doc }: History) {
+    return passages(doc).map(p => p.timestampMs)
+  }
+
+  // One change per key, as the browser reports it.
+  function type(state: History, caret: number, words: string) {
+    for (const key of words) {
+      const { text } = state.doc
+      state = transcript(state, { type: 'fix', text: text.slice(0, caret) + key + text.slice(caret), caret: ++caret })
+    }
+    return state
+  }
+
+  it('prints the time of the first phrase in a sentence, and one time for every sentence of a phrase', () => {
+    expect(times(heard(heard(history(), 'Hier, je suis allé à'), 'Lyon. Il a plu. Et toi ?'))).toEqual([0, 1000, 1000])
+    expect(times(heard(heard(history(), 'Je parle'), '.'))).toEqual([0])
+    expect(times(heard(heard(history(), 'Je parle'), '. Et toi ?'))).toEqual([0, 1000])
+  })
+
+  it('keeps the time of a phrase when words are added in front, inside or after', () => {
+    expect(times(type(two, 9, 'Donc '))).toEqual([0, 1000])
+    expect(times(type(two, 0, 'Euh, '))).toEqual([0, 1000])
+    expect(times(type(two, 11, 'ne '))).toEqual([0, 1000])
+    expect(times(type(two, 27, ' Oui.'))).toEqual([0, 1000, undefined])
+    expect(times(type(heard(history(), 'Il pleut. Et toi ?'), 10, 'Je crois. '))).toEqual([0, 0, 0])
+  })
+
+  it('gives a typed sentence no time, even when it starts like the next phrase', () => {
+    const typed = type(two, 9, 'Je crois. ')
+    expect(typed.doc.text).toBe('Bonjour. Je crois. Je parle français.')
+    expect(times(typed)).toEqual([0, undefined, 1000])
+    expect(times(type(history(), 0, 'Oui. Non.'))).toEqual([undefined, undefined])
+  })
+
+  it('keeps the time of a phrase that is retyped, but not of one that is deleted', () => {
+    const over = transcript(two, { type: 'fix', text: 'Salut. Je parle français.', caret: 5 })
+    expect(times(over)).toEqual([0, 1000])
+    const spaceAfter = transcript(two, { type: 'fix', text: 'SJe parle français.', caret: 1 })
+    expect(times(type(spaceAfter, 1, 'alut. '))).toEqual([0, 1000])
+    const spaceBefore = transcript(heard(heard(history(), 'Ça va ?'), 'Oui.'), { type: 'fix', text: 'Ça va ?N', caret: 8 })
+    expect(times(type(spaceBefore, 8, 'on.'))).toEqual([0, 1000])
+    const across = transcript(two, { type: 'fix', text: 'Bonsoir. Et moi. On parle français.', caret: 19 })
+    expect(times(across)).toEqual([0, undefined, 1000])
+    const first = transcript(two, { type: 'fix', text: ' Je parle français.', caret: 0 })
+    expect(times(first)).toEqual([1000])
+    expect(times(type(first, 0, 'Oui.'))).toEqual([undefined, 1000])
+    const last = transcript(two, { type: 'fix', text: 'Bonjour. ', caret: 9 })
+    expect(times(type(last, 9, 'Oui.'))).toEqual([0, undefined])
+    const period = transcript(two, { type: 'fix', text: 'Bonjour. .', caret: 9 })
+    expect(times(type(period, 9, 'Oui'))).toEqual([0, undefined])
+  })
+
+  it('gives the example no time after dictation is cleared, and undo brings the times back', () => {
+    const one = heard(history(), 'Bonjour.')
+    for (const text of ['', ' ']) {
+      let state = transcript(one, { type: 'fix', text, caret: text.length })
+      state = transcript(state, { type: 'example' })
+      expect(times(state).filter(time => time !== undefined)).toEqual([])
+      state = heard(state, 'Ensuite.')
+      expect(times(state).filter(time => time !== undefined)).toEqual([1000])
+      state = transcript(transcript(state, { type: 'undo' }), { type: 'undo' })
+      expect(state.doc.text).toBe('Bonjour. Ensuite.')
+      expect(times(state)).toEqual([0, 1000])
+    }
+  })
+
+  it('gives later speech its own time after undo and redo', () => {
+    const fixed = transcript(two, { type: 'fix', text: 'Euh, bonjour. Je parle français.', caret: 6 })
+    const undone = transcript(heard(fixed, 'Et toi ?'), { type: 'undo' })
+    const redone = transcript(undone, { type: 'redo' })
+    expect(undone.doc.text).toBe('Bonjour. Je parle français. Et toi ?')
+    expect(redone.doc.text).toBe('Euh, bonjour. Je parle français. Et toi ?')
+    for (const state of [undone, redone]) {
+      expect(times(state)).toEqual([0, 1000, 2000])
+      expect(times(type(state, state.doc.text.length, ' Oui.'))).toEqual([0, 1000, 2000, undefined])
+    }
+  })
+})
+
 describe('direct teaching edits', () => {
   it('keeps the verified text intact and updates the same correction on each keystroke', () => {
     let doc = documentText('Je vais à le cinéma. Ensuite, je rentre.')

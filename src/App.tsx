@@ -52,7 +52,8 @@ function Workspace({ questions, index, settings, move }: {
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
   const [finished, setFinished] = useState(initial.finished)
-  const origin = useRef<number | null>(initial.history.doc.text && !initial.finished ? performance.now() : null)
+  // A question with no duration was never started.
+  const origin = useRef<number | null>(initial.duration && !initial.finished ? performance.now() : null)
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
   const transition = useRef<'finish' | 'print' | -1 | 1 | null>(null)
@@ -188,7 +189,7 @@ function Workspace({ questions, index, settings, move }: {
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
               {example && !finished && <button className="example" aria-label="Clear example"
-                onClick={() => update('', 0)}>Example <X size={13} /></button>}
+                onClick={() => dispatch({ type: 'fix', text: '', caret: 0 })}>Example <X size={13} /></button>}
             </div>
             <div className="sheet-actions">
               {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
@@ -204,7 +205,7 @@ function Workspace({ questions, index, settings, move }: {
                   }}><BookOpenText size={17} />Try example</button>)}
               {finished
                 ? <button className="secondary finish" onClick={() => {
-                    origin.current = performance.now()
+                    if (duration.current) origin.current = performance.now()
                     setFinished(false)
                     setView('Corrections')
                   }}><PencilLine size={15} />Edit</button>
@@ -215,7 +216,11 @@ function Workspace({ questions, index, settings, move }: {
           </div>
           {reviewing
             ? <Review doc={doc} view={view} finished={finished}
-                update={(text, caret) => dispatch({ type: 'teach', text, caret })}
+                update={(text, caret) => {
+                  origin.current ??= performance.now()
+                  dispatch({ type: 'teach', text, caret })
+                }}
+                begin={() => { origin.current ??= performance.now() }}
                 reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />
             : <TranscriptField text={doc.text} update={update} composing={composing} />}
           <footer>
