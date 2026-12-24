@@ -206,13 +206,25 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max))
 }
 
+// A key that opens or closes the window may still be down when the focus moves.
+// Its repeats are not meant for the text that gets them.
+function dropRepeats() {
+  window.addEventListener('keydown', function drop(event) {
+    if (!event.repeat) return window.removeEventListener('keydown', drop, true)
+    event.preventDefault()
+    event.stopPropagation()
+  }, true)
+}
+
 // Floats over the page, so opening it never moves the transcript.
-function Reformulation({ draft, field, close }: {
-  draft: Draft; field: React.RefObject<HTMLDivElement | null>
-  close: (text?: string, next?: EventTarget | null) => void
+function Reformulation({ draft, field, input, close, cancel }: {
+  draft: Draft
+  field: React.RefObject<HTMLDivElement | null>
+  input: React.RefObject<HTMLTextAreaElement | null>
+  close: (next?: EventTarget | null) => void
+  cancel: () => void
 }) {
   const panel = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLTextAreaElement>(null)
 
   function sentences() {
     const range = document.createRange()
@@ -239,9 +251,13 @@ function Reformulation({ draft, field, close }: {
     el.setSelectionRange(draft.caret, draft.caret)
     el.focus()
     CSS.highlights.set('reformulating', new Highlight(sentences()))
+    // A notice above the transcript moves it by making it shorter.
+    const resized = new ResizeObserver(place)
+    resized.observe(field.current!)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
     return () => {
+      resized.disconnect()
       CSS.highlights.delete('reformulating')
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
@@ -253,14 +269,14 @@ function Reformulation({ draft, field, close }: {
     onBlur={e => {
       // Switching to another browser window blurs the box but leaves it active.
       if (document.activeElement !== e.target && !e.currentTarget.contains(e.relatedTarget)) {
-        close(input.current!.value, e.relatedTarget)
+        close(e.relatedTarget)
       }
     }}
     onKeyDown={e => {
       e.stopPropagation() // Undo in the box is its own, not the lesson's.
-      if (e.key === 'Escape' && !e.nativeEvent.isComposing) close()
+      if (e.key === 'Escape' && !e.nativeEvent.isComposing) cancel()
       // The print shortcut opens the browser's dialog without moving focus.
-      if (e.key.toLowerCase() === 'p' && (e.metaKey || e.ctrlKey)) close(input.current!.value)
+      if (e.key.toLowerCase() === 'p' && (e.metaKey || e.ctrlKey)) close()
     }}>
     <span className="alt-label">Reformulation</span>
     <textarea ref={input} aria-label="Reformulation text" lang="fr" spellCheck={false}
@@ -268,11 +284,11 @@ function Reformulation({ draft, field, close }: {
       onKeyDown={e => {
         if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
         e.preventDefault()
-        close(input.current!.value)
+        close()
       }} />
     <div>
       <span>Enter to save, Esc to cancel</span>
-      <button className="primary" onClick={() => close(input.current!.value)}>Done</button>
+      <button className="primary" onClick={() => close()}>Done</button>
     </div>
   </div>
 }
@@ -287,7 +303,10 @@ export function Review({ doc, view, finished, update, reformulate }: {
   const composedOver = useRef<Span | null>(null)
   const selecting = useRef(false)
   const nextCaret = useRef<number | null>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const discarded = useRef(false)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [pressed, setPressed] = useState(false)
   const locked = finished || view === 'Original'
 
   useLayoutEffect(() => {
@@ -313,7 +332,16 @@ export function Review({ doc, view, finished, update, reformulate }: {
     }
   }, [doc])
 
+  // Whatever closes the window saves it, even recording taking over the review.
   useLayoutEffect(() => {
+    if (!draft) return
+    const el = input.current!
+    discarded.current = false
+    return () => { if (!discarded.current) reformulate(draft.range, el.value) }
+  }, [draft])
+
+  useLayoutEffect(() => {
+    if (pressed) return
     const el = field.current!
     const caret = nextCaret.current ?? caretOffset(el)
     nextCaret.current = null
@@ -321,7 +349,7 @@ export function Review({ doc, view, finished, update, reformulate }: {
     draw(el, doc, view, locked)
     if (!locked && caret !== null && document.activeElement === el) placeCaret(el, caret)
     el.scrollTop = top
-  }, [doc, view, locked])
+  }, [doc, view, locked, pressed])
 
   function noteSelection() {
     selecting.current = window.getSelection()?.isCollapsed === false
@@ -340,15 +368,18 @@ export function Review({ doc, view, finished, update, reformulate }: {
   }
 
   // Focus returns to the transcript unless it's on its way to something else.
-  function close(text?: string, next?: EventTarget | null) {
-    const { range, wording } = draft!
+  function close(next?: EventTarget | null) {
     const el = field.current!
-    if (text !== undefined) reformulate(range, text)
-    if (next === null) return setDraft(null)
     flushSync(() => setDraft(null))
-    if (next instanceof Node && next !== el && next.isConnected) return
+    if (next === null || (next instanceof Node && next !== el && next.isConnected)) return
+    dropRepeats()
     el.focus({ preventScroll: true })
-    placeCaret(el, wording.end)
+    placeCaret(el, draft!.wording.end)
+  }
+
+  function cancel() {
+    discarded.current = true
+    close()
   }
 
   function commit() {
@@ -374,22 +405,35 @@ export function Review({ doc, view, finished, update, reformulate }: {
     const line = (event.target as Element).closest<HTMLElement>('.alternative[data-start]')
     if (!line) return
     event.preventDefault()
+    if (draft) {
+      close()
+      // Saving redrew the lines, or replaced this one.
+      field.current!.querySelector<HTMLElement>(`[data-start="${line.dataset.start}"]`)?.click()
+      return
+    }
+    dropRepeats()
     open(draftOf(doc, doc.edits.find(edit =>
       edit.intent === 'Reformulate' && edit.start === Number(line.dataset.start))!))
   }
 
-  // Saving redraws the text under the pointer, so find what it's on first.
+  // Leaving the window saves it, and redrawing the text at once would end the
+  // selection being dragged. So wait for the release of the button, which never
+  // comes when a context menu opens.
   function press(event: React.MouseEvent) {
+    if (!draft) return
     const el = field.current!
-    const point = draft && document.caretPositionFromPoint(event.clientX, event.clientY)
-    if (!point || !el.contains(point.offsetNode)) return
-    const caret = textOffset(el, point.offsetNode, point.offset)
-    const line = (event.target as Element).closest<HTMLElement>('.alternative')
-    el.focus({ preventScroll: true })
-    if (point.offsetNode.isConnected) return
-    event.preventDefault()
-    placeCaret(el, caret)
-    if (line) el.querySelector<HTMLElement>(`[data-start="${line.dataset.start}"]`)?.click()
+    const menu = event.button !== 0 || event.ctrlKey
+    if (!menu && (event.target as Element).closest('.alternative')) return editAlternative(event)
+    setPressed(!menu)
+    close()
+    if (menu) return
+    window.addEventListener('mouseup', () => {
+      const { anchorNode, anchorOffset } = window.getSelection()!
+      const anchor = el.contains(anchorNode) ? textOffset(el, anchorNode!, anchorOffset) : null
+      flushSync(() => setPressed(false))
+      const { focusNode, focusOffset } = window.getSelection()!
+      if (anchor !== null) window.getSelection()!.setBaseAndExtent(...locate(el, anchor), focusNode!, focusOffset)
+    }, { once: true })
   }
 
   return <>
@@ -417,6 +461,6 @@ export function Review({ doc, view, finished, update, reformulate }: {
         if (e.data) open(next)
         else placeCaret(field.current!, selection.end)
       }} />
-    {draft && <Reformulation draft={draft} field={field} close={close} />}
+    {draft && <Reformulation draft={draft} field={field} input={input} close={close} cancel={cancel} />}
   </>
 }

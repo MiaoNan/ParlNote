@@ -21,6 +21,27 @@ async function correct(review: Locator, wrong: string, right: string) {
   await review.page().keyboard.type(right)
 }
 
+// Where some plain wording sits on screen.
+function spot(review: Locator, text: string) {
+  return review.evaluate((el, text) => {
+    const node = [...el.childNodes].find(node => node.nodeName === '#text' && node.textContent!.includes(text))!
+    const range = document.createRange()
+    range.setStart(node, node.textContent!.indexOf(text))
+    range.setEnd(node, range.startOffset + text.length)
+    const { x, y, right, height } = range.getBoundingClientRect()
+    return { left: x + 1, right: right - 1, y: y + height / 2 }
+  }, text)
+}
+
+async function drag(review: Locator, text: string) {
+  const { left, right, y } = await spot(review, text)
+  const { mouse } = review.page()
+  await mouse.move(left, y)
+  await mouse.down()
+  await mouse.move(right, y, { steps: 10 })
+  await mouse.up()
+}
+
 function windowOf(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Reformulation' })
   return { dialog, box: dialog.getByRole('textbox', { name: 'Reformulation text' }) }
@@ -157,19 +178,7 @@ test('select a phrase across speech results and correct only the selection', asy
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   const review = page.locator('.review')
   await expect(review).toHaveText('Hier, je suis allé à le marché. Ensuite, je suis rentré.')
-  const box = await review.evaluate(el => {
-    const node = el.firstChild!
-    const start = node.textContent!.indexOf('à le')
-    const range = document.createRange()
-    range.setStart(node, start)
-    range.setEnd(node, start + 4)
-    const r = range.getBoundingClientRect()
-    return { x: r.x, y: r.y + r.height / 2, right: r.right }
-  })
-  await page.mouse.move(box.x + 1, box.y)
-  await page.mouse.down()
-  await page.mouse.move(box.right - 1, box.y, { steps: 10 })
-  await page.mouse.up()
+  await drag(review, 'à le')
   await expect(page.getByRole('textbox')).toHaveCount(1)
   expect(await page.evaluate(() => getSelection()?.toString())).toBe('à le')
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
@@ -448,6 +457,7 @@ test('typing over a selection opens a window, and saving it is one undo step', a
   await expect(review).toHaveText(wording!)
   const highlighted = () => page.evaluate(() => [...CSS.highlights.get('reformulating') ?? []].map(String))
   expect(await highlighted()).toEqual([film])
+  expect(await review.evaluate(el => getComputedStyle(el, '::highlight(reformulating)').backgroundColor)).toBe('rgb(220, 217, 255)')
   await page.screenshot({ path: info.outputPath('window.png') })
   await page.keyboard.press('Shift+Enter')
   await page.keyboard.press('Backspace')
@@ -465,6 +475,9 @@ test('typing over a selection opens a window, and saving it is one undo step', a
   await page.keyboard.type(' Vraiment.')
   await expect(review).toContainText('le film.Vraiment. Et toi ?')
   await expect(alternative).toHaveText("J'ai adoré le film.")
+  await select(review, 'toi')
+  await page.keyboard.type('vous')
+  expect(await highlighted()).toEqual(['Vraiment. Et toi ?'])
 })
 
 test('deleting, cutting or breaking a selection stays a correction', async ({ page }) => {
@@ -517,6 +530,18 @@ test('pasted text, a dead key and the accent menu keep their accents', async ({ 
   await compose('')
   await expect(dialog).toHaveCount(0)
   await expect(review).toHaveText('Bonjour. ' + film + ' Et toi ?')
+  await page.keyboard.type(' hier')
+  await expect(review).toContainText("J'ai beaucoup aimé hier le film.")
+  await page.getByRole('button', { name: 'Undo' }).click({ clickCount: 5 })
+  await expect(review).toHaveText('Bonjour. ' + film + ' Et toi ?')
+
+  // The space between two sentences belongs to neither, so this corrects.
+  await select(review, ' ')
+  await compose('^')
+  await keys.send('Input.insertText', { text: 'ê' })
+  await expect(dialog).toHaveCount(0)
+  await expect(review.locator('ins')).toContainText('ê')
+  await page.getByRole('button', { name: 'Undo' }).click()
 
   // Holding a key on a Mac: the letter before the caret is selected and replaced.
   await select(review, ' toi')
@@ -577,31 +602,88 @@ test('Done, clicking away and Tab save the window, and Escape discards it', asyn
 
 test('a click in the transcript saves the window and lands where it was aimed', async ({ page }) => {
   const review = await reviewed(page, 'Un. Deux.\n\n\n\n\n\n\nTrois ans. Et toi ?')
-  const { box } = windowOf(page)
-  const aim = async (text: string) => {
-    const [x, y] = await review.evaluate((el, text) => {
-      const node = [...el.childNodes].find(node => node.textContent!.includes(text))!
-      const range = document.createRange()
-      range.setStart(node, node.textContent!.indexOf(text))
-      range.collapse(true)
-      const rect = range.getBoundingClientRect()
-      return [rect.x + 1, rect.y + rect.height / 2]
-    }, text)
-    await page.mouse.click(x, y)
-  }
+  const { dialog, box } = windowOf(page)
   await reformulate(review, 'toi', 'vous')
+  const aim = async (text: string, button: 'left' | 'right') => {
+    const { left, y } = await spot(review, text)
+    await page.mouse.click(left, y, { button })
+  }
   await select(review, 'Un')
-  await page.keyboard.type('Une')
-  await aim('ans.')
-  await expect(review.locator('.rewritten')).toHaveText(['Une.', 'Et vous ?'])
+  await page.keyboard.type('Uni')
+  await aim('ans.', 'left')
+  await expect(review.locator('.rewritten')).toHaveText(['Uni.', 'Et vous ?'])
   await page.keyboard.type('beaux ')
   await expect(review.locator('ins')).toHaveText('beaux')
   await expect(review).toContainText('Trois beaux ans.')
+  await select(review, 'Un')
+  await page.keyboard.type('Une')
+  await aim('ans.', 'right')
+  await expect(review.locator('.rewritten')).toHaveText(['Une.', 'Et vous ?'])
+  await page.keyboard.type('longs ')
+  await expect(review).toContainText('Trois beaux longs ans.')
   await select(review, 'Deux')
   await page.keyboard.type('2')
   await review.getByRole('button', { name: 'Et vous ?' }).click()
   await expect(review.locator('.rewritten')).toHaveText(['Une.', '2.', 'Et vous ?'])
   await expect(box).toHaveValue('Et vous ?')
+  await page.keyboard.type(' Bien ?')
+  await review.getByRole('button', { name: 'Une.' }).click({ button: 'right' })
+  await expect(review.locator('.rewritten')).toHaveText(['Une.', '2.', 'Et vous ? Bien ?'])
+  await expect(dialog).toHaveCount(0)
+  // A click from a script moves no focus.
+  await review.getByRole('button', { name: 'Une.' }).click()
+  await page.keyboard.type(' Voilà.')
+  await review.getByRole('button', { name: '2.' }).dispatchEvent('click')
+  await expect(box).toHaveValue('2.')
+  await expect(box).toBeFocused()
+  await expect(review.locator('.rewritten')).toHaveText(['Une. Voilà.', '2.', 'Et vous ? Bien ?'])
+})
+
+test('a selection dragged while the window is open is reformulated next', async ({ page }) => {
+  const review = await reviewed(page, film + '\n\n\n\n\n\nHier, je suis allé au marché.\nQuestion facile. Oui.')
+  const { box } = windowOf(page)
+  await drag(review, 'facile')
+  await page.keyboard.type('dure')
+  await drag(review, 'beaucoup aimé')
+  await page.keyboard.type('adoré')
+  await expect(box).toHaveValue("J'ai adoré le film.")
+  // Saving that one moves the lines below it, but not from under the pointer.
+  await drag(review, 'au marché')
+  await page.keyboard.type('à la gare')
+  await expect(box).toHaveValue('Hier, je suis allé à la gare.')
+  await page.keyboard.press('Enter')
+  await expect(review.locator('.rewritten')).toHaveText(["J'ai adoré le film.", 'Hier, je suis allé à la gare.', 'Question dure.'])
+  await expect(review.locator('del,ins')).toHaveCount(0)
+})
+
+test('a key held down to open or close the window does nothing more', async ({ page }) => {
+  const review = await reviewed(page)
+  const { dialog, box } = windowOf(page)
+  const hold = async (key: string) => {
+    for (let i = 0; i < 3; i++) await page.keyboard.down(key)
+    await page.keyboard.up(key)
+  }
+  const saved = 'Bonjour. ' + film + " ReformulationJ'ai ooo le film.Et toi ?"
+  await select(review, 'beaucoup aimé')
+  await hold('o')
+  await expect(box).toHaveValue("J'ai ooo le film.")
+  await hold('Enter')
+  await expect(dialog).toHaveCount(0)
+  expect(await review.textContent()).toBe(saved)
+  for (const key of ['Enter', 'Space']) {
+    await review.focus()
+    await page.keyboard.press('Tab')
+    await hold(key)
+    await expect(box).toHaveValue("J'ai ooo le film.")
+    await page.keyboard.press('Tab')
+    await hold('Enter')
+    await expect(dialog).toHaveCount(0)
+    expect(await review.textContent()).toBe(saved)
+  }
+  await select(review, 'toi')
+  await page.keyboard.press('ArrowRight')
+  await hold('o')
+  await expect(review.locator('ins')).toHaveText('toiooo')
 })
 
 test('a saved alternative opens from the mouse and the keyboard, and only where it can change', async ({ page }) => {
@@ -657,10 +739,15 @@ test('undo in the window is its own and stops at the text it opened with', async
   await expect(box).toHaveValue("J'ai ado le film.")
 })
 
-test('leaving the review with the window open keeps what was typed', async ({ page }) => {
+// Recording starts or fails late, once the browser decides.
+async function slowSpeech(page: Page) {
   await page.addInitScript(() => {
     class SlowRecognition {
-      static available() { return new Promise(resolve => Object.assign(window, { allow: () => resolve('available') })) }
+      static available() {
+        return new Promise((resolve, reject) => Object.assign(window, {
+          decide: (allowed: boolean) => allowed ? resolve('available') : reject(new Error('No microphone.')),
+        }))
+      }
       processLocally = false
       onstart!: () => void
       onend!: () => void
@@ -669,8 +756,14 @@ test('leaving the review with the window open keeps what was typed', async ({ pa
       abort() {}
     }
     Object.assign(window, { SpeechRecognition: SlowRecognition })
-    window.print = () => window.dispatchEvent(new Event('beforeprint'))
   })
+  return (allowed: boolean) => page.evaluate(allowed =>
+    (window as unknown as { decide(allowed: boolean): void }).decide(allowed), allowed)
+}
+
+test('leaving the review with the window open keeps what was typed', async ({ page }) => {
+  const decide = await slowSpeech(page)
+  await page.addInitScript(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')) })
   const review = await reviewed(page)
   const { dialog } = windowOf(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -711,16 +804,30 @@ test('leaving the review with the window open keeps what was typed', async ({ pa
   await page.evaluate(() => window.print())
   await expect(printed).toContainText("J'ai fini le film.")
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
-  // Recording starts late, once the browser allows it.
   await button('Start recording').click()
   await write('commencé')
-  await page.evaluate(() => (window as unknown as { allow(): void }).allow())
+  // Behind another tab, the page hears of no focus change.
+  await page.evaluate(() => addEventListener('focusout', event => event.stopImmediatePropagation(), true))
+  await decide(true)
   await expect(page.getByText('Listening', { exact: true })).toBeVisible()
   await button('Stop').click()
   await expect(alternative).toHaveText("J'ai commencé le film.")
 })
 
+test('recording that starts late leaves the focus on Stop', async ({ page }) => {
+  const decide = await slowSpeech(page)
+  await reviewed(page)
+  await page.getByRole('button', { name: 'Start recording' }).press('Enter')
+  await page.keyboard.press('Tab')
+  await decide(true)
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.review')).toBeVisible()
+})
+
 test('the window stays beside its sentence and inside a small screen', async ({ page }, info) => {
+  const decide = await slowSpeech(page)
   await page.setViewportSize({ width: 390, height: 844 })
   const review = await reviewed(page, Array.from({ length: 40 }, (_, i) => 'Voici la phrase numéro ' + (i + 1) + '.').join(' '))
   const { dialog, box } = windowOf(page)
@@ -757,5 +864,25 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
   await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await review.boundingBox()).toEqual(field)
+  // The sentence can scroll out of the field, but the window stays at its edge.
+  await review.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(async () => (await dialog.boundingBox())!.y).toBeCloseTo(field.y + 8, 0)
+  await review.press('Control+a')
+  await page.keyboard.type('Z')
+  await expect(box).toHaveValue('Z')
+  await box.fill('Long.\n'.repeat(30))
+  const { y, height } = (await dialog.boundingBox())!
+  expect(y).toBeGreaterThanOrEqual(0)
+  expect(y + height).toBeLessThanOrEqual(844)
+  await page.keyboard.press('Escape')
   expect(await page.evaluate(() => [scrollX, scrollY, document.documentElement.scrollWidth])).toEqual([0, 0, 390])
+  // A notice above the transcript pushes it down.
+  await page.getByRole('button', { name: 'Start recording' }).click()
+  await select(review, 'numéro 5')
+  await review.evaluate(el => { el.scrollTop = 0 })
+  await page.keyboard.type('cinq')
+  await decide(false)
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect((await review.boundingBox())!.y).toBeGreaterThan(field.y)
+  await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
 })

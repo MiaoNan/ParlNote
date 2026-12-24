@@ -110,8 +110,6 @@ function Workspace({ questions, index, settings, move }: {
   useEffect(() => {
     if (mic.phase === 'Listening') {
       origin.current ??= performance.now()
-      // Leaving the reformulation window saves it before the review closes.
-      if (reviewing) (document.activeElement as HTMLElement | null)?.blur()
       setReview(false)
     }
     if (mic.phase === 'Stopped') {
