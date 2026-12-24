@@ -53,12 +53,12 @@ function Workspace({ questions, index, settings, move }: {
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
   const [finished, setFinished] = useState(initial.finished)
-  const dialog = useRef<HTMLDialogElement>(null)
   const origin = useRef<number | null>(initial.history.doc.text && !initial.finished ? performance.now() : null)
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
-  const transition = useRef<'finish' | -1 | 1 | null>(null)
+  const transition = useRef<'finish' | 'print' | -1 | 1 | null>(null)
   const hasText = !!doc.text.trim()
+  const canPrint = hasText || questions.some((q, i) => i !== index && q.history.doc.text.trim())
   const reviewing = (review || finished) && hasText
 
   function elapsed() {
@@ -81,7 +81,7 @@ function Workspace({ questions, index, settings, move }: {
     setExample(false)
   }, settings, initial.recorded)
   const listening = mic.phase === 'Listening'
-  const recording = listening || mic.phase === 'Paused' || mic.phase === 'Interrupted' || mic.busy
+  const recording = listening || mic.busy
 
   function beginReview() {
     setReview(true)
@@ -89,11 +89,14 @@ function Workspace({ questions, index, settings, move }: {
     setView('Corrections')
   }
 
-  function leave(action: 'finish' | -1 | 1) {
+  function leave(action: 'finish' | 'print' | -1 | 1) {
     if (recording) {
       // Wait for any final result from stop() before snapshotting this question.
       transition.current = action
       mic.stop()
+    } else if (action === 'print') {
+      // Export's flushSync renders nothing if the dialog opens from inside an effect.
+      if (canPrint) window.setTimeout(() => window.print())
     } else if (action === 'finish') {
       if (!hasText) return
       duration.current = elapsed()
@@ -116,10 +119,10 @@ function Workspace({ questions, index, settings, move }: {
       setReview(false)
     }
     if (mic.phase === 'Stopped') {
-      if (transition.current !== null) {
-        leave(transition.current)
-        transition.current = null
-      } else if (hasText) beginReview()
+      const action = transition.current
+      if (action !== null) leave(action)
+      if (hasText && (action === null || action === 'print')) beginReview()
+      transition.current = null
     }
   }, [mic.phase])
 
@@ -143,7 +146,7 @@ function Workspace({ questions, index, settings, move }: {
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (finished || dialog.current?.open || event.isComposing) return
+      if (finished || event.isComposing) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
@@ -176,8 +179,8 @@ function Workspace({ questions, index, settings, move }: {
             <button className="icon-btn" disabled={!past.length || finished} aria-label="Undo" title="Undo (Ctrl/⌘ Z)" onClick={() => dispatch({ type: 'undo' })}><Undo2 size={19} /></button>
             <button className="icon-btn" disabled={!future.length || finished} aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" onClick={() => dispatch({ type: 'redo' })}><Redo2 size={19} /></button>
             <span className="rule mx-3" />
-            <button className="secondary" disabled={!hasText && !questions.some((q, i) => i !== index && q.history.doc.text.trim())}
-              onClick={() => dialog.current?.showModal()}><Download size={16} />Export PDF</button>
+            <button className="secondary" disabled={mic.busy || !canPrint} title="Choose Save as PDF in the print dialog"
+              onClick={() => leave('print')}><Download size={16} />Export PDF</button>
           </div>
         </div>
       </header>
@@ -221,7 +224,7 @@ function Workspace({ questions, index, settings, move }: {
           <footer>
             <div className="live" role="status">
               {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
-                : <><span className="dot" />{finished ? 'Finished' : reviewing ? 'Review' : mic.phase}</>}
+                : <><span className="dot" />{finished ? 'Finished' : reviewing && !mic.busy ? 'Review' : mic.phase}</>}
             </div>
             {(!listening || !mic.interim) && <span className="hint">
               {finished ? 'Read-only. Choose Edit to make changes.'
@@ -236,6 +239,6 @@ function Workspace({ questions, index, settings, move }: {
       </main>
     </div>
     <Export pages={questions.map((q, i) => i === index ? { doc, duration: elapsed }
-      : { doc: q.history.doc, duration: () => q.duration })} index={index} mic={mic} dialog={dialog} />
+      : { doc: q.history.doc, duration: () => q.duration })} />
   </>
 }

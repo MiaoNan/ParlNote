@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { installPack, PackNeeded, prepareSpeech, type Processing, type Quality } from './speech'
 
-type Phase = 'Ready' | 'Starting' | 'Listening' | 'Pausing' | 'Paused' | 'Stopping' | 'Stopped' | 'Interrupted' | 'Installing'
+type Phase = 'Ready' | 'Starting' | 'Listening' | 'Stopping' | 'Stopped' | 'Interrupted' | 'Installing'
 type Run = Awaited<ReturnType<typeof prepareSpeech>>
 
 export type SpeechSettings = { language: string; mode: Processing }
@@ -18,7 +18,7 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
   const total = useRef(recordedMs)
   const since = useRef<number | null>(null)
   const active = useRef<Run | null>(null)
-  const target = useRef<'Paused' | 'Stopped' | null>(null)
+  const stopping = useRef(false)
   const generation = useRef(0)
   const timeout = useRef<number | undefined>(undefined)
 
@@ -53,9 +53,9 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
     freezeTimer()
     setInterim('')
     setBasic(false)
-    setPhase(target.current ?? 'Interrupted')
-    setMessage(error ?? (target.current ? '' : 'Recognition ended. Resume when you’re ready.'))
-    target.current = null
+    setPhase(stopping.current ? 'Stopped' : 'Interrupted')
+    setMessage(error ?? (stopping.current ? '' : 'Recognition ended. Resume when you’re ready.'))
+    stopping.current = false
   }
 
   function resetNotice() {
@@ -77,7 +77,7 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
       }
       const run = await prepareSpeech(language, mode, {
         started() {
-          if (!current() || target.current) return
+          if (!current() || stopping.current) return
           since.current = performance.now()
           setPhase('Listening')
         },
@@ -100,12 +100,12 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
     }
   }
 
-  function stop(pause = false) {
-    target.current = pause ? 'Paused' : 'Stopped'
+  function stop() {
+    stopping.current = true
     freezeTimer()
     const run = active.current
     if (!run) return finish()
-    setPhase(pause ? 'Pausing' : 'Stopping')
+    setPhase('Stopping')
     // Let stop() deliver pending finals before invalidating the run.
     timeout.current = window.setTimeout(() => {
       finish('Recognition did not finish in time. The last phrase may be incomplete.')
@@ -118,6 +118,6 @@ export function useSpeech(onFinal: (text: string) => void, settings: SpeechSetti
     language, mode, phase, message, interim, elapsed, needsPack, basic, start, stop,
     chooseMode(next: Processing) { setMode(next); resetNotice() },
     chooseLanguage(next: string) { setLanguage(next); resetNotice() },
-    busy: ['Starting', 'Pausing', 'Stopping', 'Installing'].includes(phase),
+    busy: ['Starting', 'Stopping', 'Installing'].includes(phase),
   }
 }
