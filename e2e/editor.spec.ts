@@ -71,9 +71,35 @@ async function fakeSpeech(page: Page) {
 
 declare global {
   interface Window {
-    fake: { emit(texts: string[], interim?: string): void; onend(): void; onerror(e: { error: string }): void }
+    fake: { emit(texts: string[], interim?: string): void; onstart(): void; onend(): void; onerror(e: { error: string }): void }
+    setup: { available(): Promise<string>; install(): Promise<boolean>; settle(status: string): void; starts: number }
   }
 }
+
+// Each test decides how the capability check and the pack setup turn out.
+async function fakeSetup(page: Page) {
+  await page.addInitScript(() => {
+    class FakeSetup {
+      static available() { return window.setup.available() }
+      static install() { return window.setup.install() }
+      processLocally = false
+      onstart!: () => void
+      start() {
+        window.setup.starts++
+        this.onstart()
+      }
+      abort() {}
+    }
+    Object.assign(window, {
+      SpeechRecognition: FakeSetup,
+      setup: { available: async () => 'available', install: async () => true, starts: 0 },
+    })
+  })
+  await page.goto('/')
+}
+
+const status = (page: Page) => page.locator('.live')
+const incomplete = 'The last phrase may be incomplete.'
 
 test('one live field keeps selection, scroll, undo and baseline across pause and stop', async ({ page }, info) => {
   await fakeSpeech(page)
@@ -155,7 +181,10 @@ test('unexpected end and permission denial keep manual typing available', async 
   await page.evaluate(() => window.fake.onend())
   await expect(page.getByRole('alert')).toContainText('Recognition ended')
   await page.getByText('Resume', { exact: true }).click()
-  await page.evaluate(() => window.fake.onerror({ error: 'not-allowed' }))
+  await page.evaluate(() => {
+    window.fake.onerror({ error: 'not-allowed' })
+    window.fake.onend()
+  })
   await expect(page.getByRole('alert')).toContainText('denied')
   await page.getByRole('textbox').fill('Voilà.')
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -262,6 +291,101 @@ test('a local short-phrase pack requires explicit setup before listening', async
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
+test('without a recognition API, the notice offers typing and Start stays available', async ({ page }, info) => {
+  await page.addInitScript(() => Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: undefined }))
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Ready')
+  await page.getByText('Start recording').click()
+  await expect(page.getByRole('alert')).toHaveText('Speech recognition is unavailable. Try desktop Chrome or add text manually.')
+  await expect(status(page)).toHaveText('Recognition unavailable')
+  await expect(page.getByRole('button', { name: 'Start recording' })).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('unavailable.png') })
+  await page.getByRole('textbox').fill('Bonjour.')
+  await page.getByText('Review text').click()
+  await expect(page.locator('.review')).toHaveText('Bonjour.')
+})
+
+test('a rejected capability check is explained and can be retried', async ({ page }) => {
+  await fakeSetup(page)
+  await page.evaluate(() => { window.setup.available = async () => { throw new Error('Internal check error') } })
+  await page.getByText('Start recording').click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toHaveText('Speech recognition could not start. Retry or type the transcript.')
+  await expect(status(page)).toHaveText('Recognition unavailable')
+  await expect(page.getByLabel('Recognition mode')).toHaveValue('local')
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(status(page)).toHaveText('Recognition unavailable')
+  await page.getByLabel('French locale').selectOption('fr-CA')
+  await expect(status(page)).toHaveText('Ready')
+  await page.getByText('Start recording').click()
+  await expect(status(page)).toHaveText('Recognition unavailable')
+  await page.getByLabel('Recognition mode').selectOption('browser')
+  await expect(status(page)).toHaveText('Ready')
+  await page.getByLabel('Recognition mode').selectOption('local')
+  await page.evaluate(() => { window.setup.available = async () => { throw new DOMException('Raw text', 'NotAllowedError') } })
+  await page.getByText('Start recording').click()
+  await expect(alert).toHaveText('Access denied. Check microphone and language permissions.')
+  expect(await page.evaluate(() => window.setup.starts)).toBe(0)
+  await page.evaluate(() => { window.setup.available = async () => 'available' })
+  await page.getByText('Start recording').click()
+  await expect(status(page)).toContainText('Listening')
+  await expect(alert).toHaveCount(0)
+})
+
+test('Set up & start stays after every failed setup until one succeeds', async ({ page }, info) => {
+  await fakeSetup(page)
+  await page.evaluate(() => {
+    window.setup.available = async () => 'downloadable'
+    window.setup.install = async () => false
+  })
+  const alert = page.getByRole('alert')
+  const setup = page.getByRole('button', { name: 'Set up & start' })
+  await page.getByText('Start recording').click()
+  await expect(alert).toContainText('Set up the French language pack')
+  await setup.click()
+  await expect(alert).toContainText('Language pack setup failed. Retry or type the transcript.')
+  await page.screenshot({ path: info.outputPath('setup-failed.png') })
+  await page.evaluate(() => { window.setup.install = async () => { throw new Error('Internal pack error') } })
+  await setup.click()
+  await expect(alert).toContainText('Speech recognition could not start. Retry or type the transcript.')
+  await expect(alert).not.toContainText('Internal')
+  await page.evaluate(() => { window.setup.install = async () => { throw new DOMException('Raw text', 'NotAllowedError') } })
+  await setup.click()
+  await expect(alert).toContainText('Access denied.')
+  await expect(status(page)).toHaveText('Recognition unavailable')
+  await expect(page.getByLabel('Recognition mode')).toHaveValue('local')
+  expect(await page.evaluate(() => window.setup.starts)).toBe(0)
+  await page.evaluate(() => {
+    window.setup.install = async () => {
+      window.setup.available = async () => 'available'
+      return true
+    }
+  })
+  await setup.click()
+  await expect(status(page)).toContainText('Listening')
+  await expect(alert).toHaveCount(0)
+})
+
+for (const leaves of [false, true]) {
+  test(`a setup still pending after Stop${leaves ? ' and a page change' : ''} never starts the microphone`, async ({ page }) => {
+    await fakeSetup(page)
+    await page.evaluate(() => { window.setup.available = async () => 'downloadable' })
+    await page.getByText('Start recording').click()
+    await page.evaluate(() => {
+      window.setup.available = () => new Promise(resolve => { window.setup.settle = resolve })
+    })
+    await page.getByRole('button', { name: 'Set up & start' }).click()
+    await expect(status(page)).toHaveText('Starting')
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(status(page)).toHaveText('Stopped')
+    if (leaves) await page.getByRole('button', { name: 'Next page' }).click()
+    await page.evaluate(() => window.setup.settle('available'))
+    await expect(status(page)).toHaveText(leaves ? 'Ready' : 'Stopped')
+    expect(await page.evaluate(() => window.setup.starts)).toBe(0)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+}
+
 async function correctedSentence(page: Page) {
   await page.goto('/')
   await page.getByRole('textbox').fill('Je vais à le cinéma.')
@@ -366,6 +490,187 @@ test('navigation waits for the last speech result and keeps it on its question',
   await expect(page.getByRole('textbox')).toHaveValue('')
   await page.getByRole('button', { name: 'Previous page' }).click()
   await expect(page.locator('.review')).toHaveText('Bonjour. Au revoir.')
+})
+
+test('a failed run ends before another starts and keeps its late final once', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => window.fake.emit(['Bonjour.'], 'Au'))
+  await page.clock.runFor(3000)
+  await page.evaluate(() => {
+    window.fake.onerror({ error: 'aborted' })
+    window.fake.onerror({ error: 'network' })
+  })
+  await expect(page.getByRole('alert')).toHaveText('Speech service connection lost. Check your network and retry.')
+  await expect(page.getByRole('button', { name: 'Stopping…' })).toBeDisabled()
+  await page.clock.runFor(2000)
+  await page.evaluate(() => {
+    window.fake.emit(['Bonjour.', 'Au revoir.'])
+    window.fake.emit(['Bonjour.', 'Au revoir.'])
+    window.fake.onend()
+    window.fake.emit(['Bonjour.', 'Au revoir.', 'Trop tard.'])
+  })
+  await expect(page.getByRole('textbox')).toHaveValue('Bonjour. Au revoir.')
+  await expect(status(page)).toHaveText('Interrupted')
+  await expect(page.getByRole('alert')).toContainText('connection lost')
+  await expect(page.getByLabel('Recording time')).toHaveText('00:03')
+  await page.getByText('Resume', { exact: true }).click()
+  await expect(status(page)).toContainText('Listening')
+  await page.clock.runFor(4000)
+  await expect(status(page)).toContainText('Listening')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('recording starts again after a denial, even if the browser never ends the denied run', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    window.fake.onend()
+    // A denied run reports the error without ever starting.
+    Object.assign(Object.getPrototypeOf(window.fake), {
+      start() { Object.assign(window, { fake: this }) },
+      abort() { document.title = 'aborted' },
+    })
+  })
+  await page.getByText('Resume', { exact: true }).click()
+  await expect(status(page)).toHaveText('Starting')
+  await page.evaluate(() => window.fake.onerror({ error: 'not-allowed' }))
+  await expect(page.getByRole('alert')).toContainText('Allow microphone access in site settings and retry.')
+  await page.clock.runFor(3900)
+  await expect(status(page)).toHaveText('Stopping')
+  await page.clock.runFor(200)
+  await expect(status(page)).toHaveText('Interrupted')
+  await expect(page).toHaveTitle('aborted')
+  await expect(page.getByRole('alert')).toHaveText(/^Microphone access denied/)
+  await page.getByText('Resume', { exact: true }).click()
+  await expect(status(page)).toHaveText('Starting')
+  await page.evaluate(() => {
+    window.fake.onstart()
+    window.fake.emit(['Bonjour.'])
+  })
+  await expect(page.getByRole('textbox')).toHaveValue('Bonjour.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.clock.runFor(4000)
+  await expect(status(page)).toContainText('Listening')
+})
+
+test('Stop keeps a late final and warns only when the end never comes', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    Object.assign(Object.getPrototypeOf(window.fake), { stop() {} })
+    window.fake.emit(['Bonjour.'])
+  })
+  const stop = page.getByRole('button', { name: 'Stop', exact: true })
+  const review = page.locator('.review')
+  await stop.click()
+  await page.clock.runFor(3000)
+  await page.evaluate(() => {
+    window.fake.emit(['Bonjour.', 'Au revoir.'])
+    window.fake.onend()
+  })
+  await expect(review).toHaveText('Bonjour. Au revoir.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByText('Start recording').click()
+  await stop.click()
+  await page.clock.runFor(4000)
+  await expect(page.getByRole('alert')).toHaveText(`Recognition did not finish in time. ${incomplete} Check the end of the transcript.`)
+  await page.evaluate(() => window.fake.emit(['Trop tard.']))
+  await expect(review).toHaveText('Bonjour. Au revoir.')
+  await page.getByText('Start recording').click()
+  await expect(status(page)).toContainText('Listening')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('Stop before listening starts does not warn about a phrase', async ({ page }) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    window.fake.onend()
+    Object.assign(Object.getPrototypeOf(window.fake), { start() {}, stop() {} })
+  })
+  await page.getByText('Resume', { exact: true }).click()
+  await expect(status(page)).toHaveText('Starting')
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(status(page)).toHaveText('Stopping')
+  await page.clock.runFor(4000)
+  await expect(status(page)).toHaveText('Stopped')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('Finish keeps the warning about a cut-off phrase until the text is edited', async ({ page }, info) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    Object.assign(window.fake, { stop() {} })
+    window.fake.emit(['Bonjour.'], 'Au')
+  })
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.clock.runFor(4000)
+  const alert = page.getByRole('alert')
+  await expect(status(page)).toHaveText('Finished')
+  await expect(alert).toContainText(incomplete)
+  await page.screenshot({ path: info.outputPath('finished-warning.png') })
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(alert).toHaveCount(0)
+  await page.getByRole('button', { name: 'Previous page' }).click()
+  await expect(alert).toContainText(incomplete)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(alert).toContainText(incomplete)
+  await page.locator('.review').fill('Bonjour. Au revoir.')
+  await expect(alert).toHaveCount(0)
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(status(page)).toHaveText('Finished')
+  await expect(alert).toHaveCount(0)
+})
+
+test('a stop that fails on Finish warns about the last phrase only', async ({ page }) => {
+  await fakeSpeech(page)
+  const finish = page.getByRole('button', { name: 'Finish', exact: true })
+  const alert = page.getByRole('alert')
+  for (const error of ['no-speech', 'aborted', '']) {
+    await page.evaluate(error => {
+      Object.assign(window.fake, { stop() {
+        if (!error) throw new Error('Internal stop error')
+        window.fake.onerror({ error })
+        window.fake.onend()
+      } })
+      window.fake.emit(['Bonjour.'])
+    }, error)
+    await finish.click()
+    await expect(status(page)).toHaveText('Finished')
+    if (error === 'no-speech') await expect(alert).toHaveCount(0)
+    else await expect(alert).toHaveText(`Recognition stopped early. ${incomplete} Check the end of the transcript.`)
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await page.getByText('Start recording').click()
+    await expect(alert).toHaveCount(0)
+  }
+})
+
+test('a page change names the question whose last phrase was cut off', async ({ page }, info) => {
+  await page.clock.install()
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    Object.assign(window.fake, { stop() {} })
+    window.fake.emit(['Bonjour.'], 'Au')
+  })
+  const alert = page.getByRole('alert')
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await page.clock.runFor(4000)
+  await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
+  await expect(alert).toHaveText(`Question 1: Recognition did not finish in time. ${incomplete} Check the end of the transcript.`)
+  await page.screenshot({ path: info.outputPath('page-warning.png') })
+  await page.getByRole('textbox').fill('Oui.')
+  await expect(alert).toContainText('Question 1:')
+  await page.getByText('Start recording').click()
+  await expect(status(page)).toContainText('Listening')
+  await expect(alert).toHaveCount(0)
+  await page.getByRole('button', { name: 'Previous page' }).click()
+  await expect(page.locator('.review')).toHaveText('Bonjour.')
+  await expect(alert).toHaveText(`Recognition did not finish in time. ${incomplete} Check the end of the transcript.`)
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
+  await expect(alert).toHaveCount(0)
 })
 
 test('backspacing a middle rewrite restores its clean wording and both adjacent sentences', async ({ page }) => {

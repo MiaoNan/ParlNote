@@ -15,12 +15,14 @@ type Question = {
   example: boolean
   duration: number
   recorded: number
+  warning: string
 }
 
 function blankQuestion(): Question {
   return {
     history: history(), view: 'Corrections', intent: 'Correct', review: false,
     finished: false, example: false, duration: 0, recorded: 0,
+    warning: '',
   }
 }
 
@@ -28,22 +30,24 @@ export default function App() {
   const [questions, setQuestions] = useState(() => [blankQuestion()])
   const [index, setIndex] = useState(0)
   const [settings, setSettings] = useState<SpeechSettings>({ language: 'fr-FR', mode: 'local' })
+  const [notice, setNotice] = useState('')
 
-  function move(step: number, snapshot: Question, preferences: SpeechSettings) {
+  function move(step: number, snapshot: Question, preferences: SpeechSettings, message: string) {
     const next = questions.slice()
     next[index] = snapshot
     if (index + step === next.length) next.push(blankQuestion())
     setQuestions(next)
     setIndex(index + step)
     setSettings(preferences)
+    setNotice(message)
   }
 
-  return <Workspace key={index} questions={questions} index={index} settings={settings} move={move} />
+  return <Workspace key={index} questions={questions} index={index} settings={settings} notice={notice} move={move} />
 }
 
-function Workspace({ questions, index, settings, move }: {
-  questions: Question[]; index: number; settings: SpeechSettings
-  move: (step: number, snapshot: Question, preferences: SpeechSettings) => void
+function Workspace({ questions, index, settings, notice, move }: {
+  questions: Question[]; index: number; settings: SpeechSettings; notice: string
+  move: (step: number, snapshot: Question, preferences: SpeechSettings, message: string) => void
 }) {
   const initial = questions[index]
   const [current, dispatch] = useReducer(transcript, initial.history)
@@ -53,6 +57,7 @@ function Workspace({ questions, index, settings, move }: {
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
   const [finished, setFinished] = useState(initial.finished)
+  const [arrival, setArrival] = useState(notice)
   const dialog = useRef<HTMLDialogElement>(null)
   const origin = useRef<number | null>(initial.history.doc.text && !initial.finished ? performance.now() : null)
   const duration = useRef(initial.duration)
@@ -79,7 +84,7 @@ function Workspace({ questions, index, settings, move }: {
     if (pending.current) pending.current.push(result)
     else dispatch({ type: 'speech', result })
     setExample(false)
-  }, settings, initial.recorded)
+  }, settings, initial.recorded, initial.warning)
   const listening = mic.phase === 'Listening'
   const recording = listening || mic.phase === 'Paused' || mic.phase === 'Interrupted' || mic.busy
 
@@ -102,11 +107,14 @@ function Workspace({ questions, index, settings, move }: {
       setReview(true)
       setView('Corrections')
     } else {
+      // The teacher left before the warning could appear here.
+      const missed = transition.current !== null && mic.warning ? `Question ${index + 1}: ${mic.warning}` : ''
       move(action, {
         history: current, view, intent, finished, example,
         review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
         duration: elapsed(), recorded: mic.elapsed,
-      }, { language: mic.language, mode: mic.mode })
+        warning: mic.warning,
+      }, { language: mic.language, mode: mic.mode, unavailable: mic.phase === 'Recognition unavailable' }, missed)
     }
   }
 
@@ -114,6 +122,7 @@ function Workspace({ questions, index, settings, move }: {
     if (mic.phase === 'Listening') {
       origin.current ??= performance.now()
       setReview(false)
+      setArrival('')
     }
     if (mic.phase === 'Stopped') {
       if (transition.current !== null) {
@@ -183,7 +192,8 @@ function Workspace({ questions, index, settings, move }: {
       </header>
       <main className="frame">
         <Recorder mic={mic} view={view} setView={setView} reviewing={reviewing} locked={finished} />
-        <section className="sheet" aria-label="French transcript">
+        {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
+        <section className="sheet" aria-label="French transcript" onInput={mic.dismissWarning}>
           <div className="sheet-heading">
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>

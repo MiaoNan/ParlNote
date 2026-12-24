@@ -50,3 +50,16 @@ it('separates changing interim text from final results and ignores replays', asy
   service.onresult({ resultIndex: 0, results: [final, final] })
   expect(callbacks.final.mock.calls).toEqual([['Bonjour.'], ['Bonjour.']])
 })
+
+it('names a next step for a blocked service and an unsupported language', async () => {
+  const service = new Recognition()
+  class API extends Recognition { constructor() { super(); return service } }
+  const callbacks = events()
+  await prepareSpeech('fr-FR', 'local', callbacks, API)
+  service.onerror({ error: 'service-not-allowed' })
+  service.onerror({ error: 'language-not-supported' })
+  expect(callbacks.error.mock.calls).toEqual([
+    [expect.stringContaining('Try the other recognition mode or type the transcript.'), 'service-not-allowed'],
+    [expect.stringContaining('Try the other French locale or recognition mode, or type the transcript.'), 'language-not-supported'],
+  ])
+})
