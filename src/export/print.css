@@ -1,0 +1,18 @@
+@page { size: A4 portrait; margin: 18mm; }
+@media print {
+  :root { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; color: #111; }
+  .app, dialog { display: none !important; }
+  .print-only { display: block; font-size: 10pt; }
+  .print-question h2 { font-size: 12pt; margin: 16pt 0 6pt; break-after: avoid; }
+  .print-only h1 { font-size: 19pt; margin-bottom: 6pt; }
+  .legend { margin: 10pt 0 18pt; }
+  .print-only section { display: grid; grid-template-columns: 46pt minmax(0,1fr); border-top: .6pt solid #ddd; padding: 10pt 0; break-inside: avoid; }
+  .print-only section:not(:has(time)) { display: block; }
+  .print-only .sentence { white-space: pre-line; }
+  .print-only time { font-size: 9pt; font-variant-numeric: tabular-nums; padding-top: 3pt; }
+  .print-only .sentence, .clean span { font-size: 12pt; line-height: 1.55; }
+  .print-only .alternative { display: block; }
+  .print-only .alt-label, .clean b { display: inline; font: 620 9pt Inter, sans-serif; margin-right: 5pt; }
+  .print-only .alt-label svg { display: none; }
+  .clean { margin-top: 4pt; }
+}
