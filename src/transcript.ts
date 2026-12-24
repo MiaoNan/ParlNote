@@ -220,8 +220,10 @@ export function draftOf(doc: DocumentText, alternative: Edit): Draft {
   return { range: alternative, wording: { start, end }, text, caret: text.length }
 }
 
-export function handout(doc: DocumentText) {
-  return passages(doc).filter(p => doc.text.slice(p.start, p.end).trim())
+export function handout(doc: DocumentText, only: boolean) {
+  return passages(doc).filter(p => only
+    ? p.pieces.some(piece => piece.edit) || p.alternatives.length > 0
+    : doc.text.slice(p.start, p.end).trim())
 }
 
 export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[] }
