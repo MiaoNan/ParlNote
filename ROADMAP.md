@@ -27,7 +27,7 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 | Record | Fields and invariants |
 | --- | --- |
 | Practice session | Stable `id`, `title`, `language`, `createdAt`, optional `startedAt`, elapsed `durationMs`, cumulative `listeningMs` and ordered `segments`. Use ISO timestamps for dates and a monotonic clock for elapsed intervals. |
-| Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working offset in the document. |
+| Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working start and end in the document. |
 | Educational edit | A start and end in verified text, the current replacement string and the teacher's intent. Compute sentence boundaries independently of microphone events. A later edit replaces only the matching intent on that passage. |
 | Transient state | Recognition instance, run identifiers, capability status, live hypotheses, focus, follow mode, display mode and undo stacks stay outside the session record. Exclude them from print data. |
 

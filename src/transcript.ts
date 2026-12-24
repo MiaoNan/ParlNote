@@ -8,7 +8,7 @@ type Final = { id: string; originalTranscript: string; timestampMs: number }
 export type DocumentText = {
   text: string
   edits: Edit[]
-  speech: (Final & { offset: number })[]
+  speech: (Final & Span)[]
 }
 
 export function documentText(text = ''): DocumentText {
@@ -34,11 +34,9 @@ function append(doc: DocumentText, result: Final): DocumentText {
   const phrase = result.originalTranscript.trim()
   if (!phrase) return doc
   const space = doc.text && !/[\s'’‑-]$/.test(doc.text) && !/^[.,…)’']/.test(phrase) ? ' ' : ''
-  const offset = doc.text.length + space.length
-  return {
-    ...doc, text: doc.text + space + phrase,
-    speech: [...doc.speech, { ...result, offset }],
-  }
+  const start = doc.text.length + space.length
+  const text = doc.text + space + phrase
+  return { ...doc, text, speech: [...doc.speech, { ...result, start, end: text.length }] }
 }
 
 export function overlaps(a: Span, b: Span) {
@@ -50,11 +48,14 @@ export function overlaps(a: Span, b: Span) {
 export function fix(doc: DocumentText, text: string, caret = text.length): DocumentText {
   const old = doc.text
   if (text === old) return doc
-  let start = 0
-  while (start < Math.min(caret, old.length, text.length) && old[start] === text[start]) start++
-  let end = old.length
   const delta = text.length - old.length
+  let start = 0
+  // Typed words end at the caret. "Je" typed in front of "Je" is the new one.
+  while (start < Math.min(caret, caret - delta) && old[start] === text[start]) start++
+  let end = old.length
   while (end > start && end + delta > start && old[end - 1] === text[end + delta - 1]) end--
+  // Dropped words start at the caret instead.
+  while (start < Math.min(end, end + delta) && old[start] === text[start]) start++
   const edits: Edit[] = []
   for (const edit of doc.edits) {
     if (edit.end <= start) edits.push(edit)
@@ -62,9 +63,13 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
     // A changed baseline invalidates only intersecting teaching marks.
   }
   const speech = doc.speech.map(item => {
-    if (item.offset < start) return item
-    const offset = item.offset < end ? start : item.offset + delta
-    return { ...item, offset }
+    // Words that replace part of a phrase, or land inside it, belong to it.
+    const inside = overlaps(item, { start, end }) && item.start <= start && item.end >= end
+    return {
+      ...item,
+      start: inside || item.start < start ? item.start : Math.max(item.start, end) + delta,
+      end: inside || item.end > end ? item.end + delta : Math.min(item.end, start),
+    }
   })
   return { text, edits, speech }
 }
@@ -112,7 +117,7 @@ export type Passage = Span & { pieces: Piece[]; alternatives: Edit[]; timestampM
 // one editable layer at a time. A handout also includes the alternatives.
 export function passages(doc: DocumentText, intent: Intent = 'Correct'): Passage[] {
   const parts: Passage[] = []
-  let start = 0, editIndex = 0, source = -1, coveredUntil = 0
+  let start = 0, editIndex = 0, source = 0, coveredUntil = 0
   const edits: Edit[] = []
   for (const sentence of sentences.segment(doc.text)) {
     const end = sentence.index + sentence.segment.length
@@ -133,8 +138,14 @@ export function passages(doc: DocumentText, intent: Intent = 'Correct'): Passage
       cursor = edit.end
     }
     if (cursor < end) pieces.push({ start: cursor, end })
-    while (source + 1 < doc.speech.length && doc.speech[source + 1].offset <= start) source++
-    parts.push({ start, end, pieces, alternatives, timestampMs: doc.speech[source]?.timestampMs })
+    let timestampMs: number | undefined
+    for (; source < doc.speech.length; source++) {
+      const phrase = doc.speech[source]
+      const shared = doc.text.slice(Math.max(start, phrase.start), Math.min(end, phrase.end))
+      if (/[\p{L}\p{N}]/u.test(shared)) timestampMs = phrase.timestampMs
+      if (timestampMs !== undefined || phrase.end > end) break
+    }
+    parts.push({ start, end, pieces, alternatives, timestampMs })
     edits.length = 0
     start = end
   }
@@ -214,7 +225,8 @@ export function transcript(state: History, action: Action): History {
   }
   const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
     : action.type === 'teach' ? teach(doc, action.text, action.intent, action.caret)
-    : { ...exampleDocument(), speech: doc.speech }
+    // restore() counts the speech records, so keep them without any words.
+    : { ...exampleDocument(), speech: doc.speech.map(item => ({ ...item, start: 0, end: 0 })) }
   if (next === doc) return state
   return { doc: next, past: [...past.slice(-99), doc], future: [] }
 }

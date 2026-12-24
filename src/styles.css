@@ -212,7 +212,8 @@ dialog label { display: flex; gap: 10px; padding: 8px 0; cursor: pointer; }
   .print-only h1 { font-size: 19pt; margin-bottom: 6pt; }
   .legend { margin: 10pt 0 18pt; }
   .print-only section { display: grid; grid-template-columns: 46pt minmax(0,1fr); border-top: .6pt solid #ddd; padding: 10pt 0; break-inside: avoid; }
-  .print-only section:not(:has(time)) { display: block; }
+  .print-only section > div { grid-column: 2; }
+  .print-question:not(:has(time)) section { display: block; }
   .print-only .sentence { white-space: pre-line; }
   .print-only time { font-size: 9pt; font-variant-numeric: tabular-nums; padding-top: 3pt; }
   .print-only .sentence, .clean span { font-size: 12pt; line-height: 1.55; }

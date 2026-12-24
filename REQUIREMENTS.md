@@ -24,7 +24,7 @@ These are recommended defaults. The remainder of this document uses them to make
 | May users opt in to a browser service that could send audio off the device? | Default to **On-device only**. Offer **Browser service** only by explicit selection with a warning. If all remote processing is forbidden, omit that option. Some machines will then have manual input only. |
 | Can the same sentence have both a correction and a reformulation? | Yes. Store them independently. Start a reformulation from the corrected wording and hide revision marks while writing. Clearing the alternative restores the corrected wording. |
 | What happens if the teacher changes an already annotated baseline? | Maintain the positions of unaffected annotations. Remove an overlapping annotation when its baseline changes, with a visible warning and undo available. |
-| What does duration measure? | Count time spent on each open, unfinished question from first listening or manual input. Include pauses and editing. Keep a separate listening timer. Sum the included question durations for the handout. |
+| What does duration measure? | Count time spent on each open, unfinished question from first listening, typing or review edit. Loading or clearing the example does not start it. Include pauses and editing. Keep a separate listening timer. Sum the included question durations for the handout. |
 
 ## 4. Workspace and editing
 
@@ -76,7 +76,7 @@ Keep teacher undo history separate from educational content. A baseline fix can 
 **Export PDF** opens a scope choice, then the browser print dialog with a reminder to select **Save as PDF**. If listening, offer to pause and wait for pending finals before taking the snapshot. Canceling export preserves the document. Resume listening only on user action.
 
 - **Full transcript** includes every finalized passage in chronological order, even outside the current viewport. **Educational edits only** includes current corrections and reformulations. Exclude interim text and undo history. A transcript fix alone never qualifies. Explain empty selections and prevent blank exports.
-- When multiple questions exist, allow all questions or the current question only. Preserve question numbers and omit empty sections. Include title, local lesson date, duration, available speech timestamps and a short legend. Show grammar marks and a clean line labeled **Corrected** alongside any labeled reformulation. Print unchanged sentences once.
+- When multiple questions exist, allow all questions or the current question only. Preserve question numbers and omit empty sections. Include title, local lesson date, duration, available speech timestamps and a short legend. Show grammar marks and a clean line labeled **Corrected** alongside any labeled reformulation. Print unchanged sentences once. A sentence shows the time of the first spoken phrase it holds words of. Typed sentences and the example show none.
 - Target A4 portrait with approximately 18 mm margins, readable type, French accents, preserved line breaks and no app controls. Keep short entries together and allow oversized entries to flow across pages. Request color preservation and retain line decorations and labels in grayscale. Browser print settings can override color and paper choices. See [print styles](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries/Printing) and [color handling](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/print-color-adjust).
 
 ## 7. Acceptance examples
