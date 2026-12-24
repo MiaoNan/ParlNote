@@ -1,23 +1,6 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { PackNeeded, prepareSpeech } from '../src/speech/speech'
-
-const events = () => ({ started: vi.fn(), ended: vi.fn(), error: vi.fn(), interim: vi.fn(), final: vi.fn() })
-
-class Recognition {
-  static available = vi.fn(async (): Promise<'unavailable' | 'available' | 'downloadable' | 'downloading'> => 'available')
-  static install = vi.fn(async () => true)
-  lang = ''
-  processLocally = false
-  continuous = false
-  interimResults = false
-  onstart = vi.fn()
-  onresult = vi.fn()
-  onerror = vi.fn()
-  onend = vi.fn()
-  start = vi.fn()
-  stop = vi.fn()
-  abort = vi.fn()
-}
+import { events, Recognition } from './fixtures/recognition'
 
 it('never starts browser recognition when local recognition is uncertain', async () => {
   const service = new Recognition()

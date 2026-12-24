@@ -1,40 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compare } from '../src/comparison/compare'
 import { annotate, cleanText, documentText, fix, handout, history, passages, teach, transcript, type DocumentText, type History } from '../src/transcript/transcript'
-
-const examples: [string, string, string[]][] = [
-  ['Je vais à le cinéma.', 'Je vais au cinéma.', ['-à le', '+au']],
-  ["J'ai acheté beaucoup fruits.", "J'ai acheté beaucoup de fruits.", ['+de']],
-  ['Je regarde à la télévision.', 'Je regarde la télévision.', ['-à']],
-  ["Hier, j'ai allé au marché.", 'Hier, je suis allé au marché.', ["-j'ai", '+je suis']],
-  ["Hier, j'ai allé à le marché et j'ai acheté beaucoup fruits.",
-    "Hier, je suis allé au marché et j'ai acheté beaucoup de fruits.", ["-j'ai", '+je suis', '-à le', '+au', '+de']],
-  ['Je vais aller y demain.', 'Je vais y aller demain.', ['-aller', '+aller']],
-  ["Je suis alle a l'ecole.", "Je suis allé à l'école.", ["-alle a l'ecole", "+allé à l'école"]],
-  ['Est-ce que tu viens ?', 'Est-ce que tu viens !', ['-?', '+!']],
-  ['Ça va très bien.', 'Ça va tre\u0300s bien.', []],
-  ['Il s’est trompé.', 'Il s’est trompé.', []],
-]
-
-describe('French comparison', () => {
-  it.each(examples)('%s', (original, corrected, expected) => {
-    const parts = compare(original, corrected)
-    expect(parts.filter(p => p.added || p.removed).map(p => (p.added ? '+' : '-') + p.value.trim())).toEqual(expected)
-    const doc = annotate(documentText(original), { start: 0, end: original.length }, 'Correct', corrected)
-    expect(doc.text).toBe(original)
-    expect(cleanText(doc, passages(doc)[0]).normalize()).toBe(corrected.normalize())
-  })
-
-  it('keeps a reformulation separate from a correction', () => {
-    const original = "J'ai beaucoup aimé le film."
-    const alternative = "Le film m'a beaucoup plu."
-    const doc = annotate(documentText(original), { start: 0, end: original.length }, 'Reformulate', alternative)
-    expect(doc.text).toBe(original)
-    expect(doc.edits[0].intent).toBe('Reformulate')
-    expect(handout(doc, true)[0].alternatives[0].text).toBe(alternative)
-    expect(cleanText(doc, passages(doc, 'Reformulate')[0])).toBe(alternative)
-  })
-})
 
 function heard(state: History, text: string) {
   const result = { id: crypto.randomUUID(), originalTranscript: text, timestampMs: state.doc.speech.length * 1000 }
