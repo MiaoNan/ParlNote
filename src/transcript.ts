@@ -1,7 +1,7 @@
 import { diffWords } from 'diff'
 
 export type View = 'Original' | 'Corrections'
-export type Intent = 'Correct' | 'Reformulate'
+type Intent = 'Correct' | 'Reformulate'
 export type Span = { start: number; end: number }
 export type Edit = Span & { intent: Intent; text: string }
 type Final = { id: string; originalTranscript: string; timestampMs: number }
@@ -71,7 +71,7 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
 
 // Reformulations are alternatives to the corrected wording. Never include
 // other reformulations when reconstructing that wording.
-export function correctedRange(doc: DocumentText, range: Span) {
+function correctedRange(doc: DocumentText, range: Span) {
   let cursor = range.start
   let result = ''
   for (const edit of doc.edits) {
@@ -83,12 +83,20 @@ export function correctedRange(doc: DocumentText, range: Span) {
 }
 
 export function annotate(doc: DocumentText, range: Span, intent: Intent, text: string): DocumentText {
-  const original = doc.text.slice(range.start, range.end)
-  if (!original.length) return doc
-  const edits = doc.edits.filter(edit => edit.intent !== intent || !overlaps(range, edit))
-  const cleared = intent === 'Reformulate' && !text.trim()
-  const baseline = intent === 'Reformulate' ? correctedRange(doc, range) : original
-  if (!cleared && text.normalize() !== baseline.normalize()) edits.push({ ...range, intent, text })
+  const { start, end } = range
+  let baseline = doc.text.slice(start, end)
+  if (!baseline) return doc
+  if (intent === 'Reformulate') {
+    text = text.trim()
+    // The sentence can have grown past the range of its alternative.
+    baseline = passages(doc).filter(part => overlaps(part, range)).map(part => cleanText(doc, part)).join('').trim()
+  }
+  const cleared = intent === 'Reformulate' && !text
+  const added = cleared || text.normalize() === baseline.normalize() ? [] : [{ start, end, intent, text }]
+  const replaced = doc.edits.filter(edit => edit.intent === intent && overlaps(range, edit))
+  if (replaced.length === added.length
+    && replaced.every(edit => edit.start === start && edit.end === end && edit.text === text)) return doc
+  const edits = [...doc.edits.filter(edit => !replaced.includes(edit)), ...added]
   return { ...doc, edits: edits.sort((a, b) => a.start - b.start) }
 }
 
@@ -108,9 +116,9 @@ export function exampleDocument() {
 export type Piece = Span & { edit?: Edit }
 export type Passage = Span & { pieces: Piece[]; alternatives: Edit[]; timestampMs?: number }
 
-// Both kinds of annotation are anchored to the same verified text. Project
-// one editable layer at a time. A handout also includes the alternatives.
-export function passages(doc: DocumentText, intent: Intent = 'Correct'): Passage[] {
+// Both kinds of annotation are anchored to the same verified text. The
+// corrected wording is the editable layer. Alternatives sit beside it.
+export function passages(doc: DocumentText): Passage[] {
   const parts: Passage[] = []
   let start = 0, editIndex = 0, source = -1, coveredUntil = 0
   const edits: Edit[] = []
@@ -126,8 +134,7 @@ export function passages(doc: DocumentText, intent: Intent = 'Correct'): Passage
     let cursor = start
     const alternatives = edits.filter(edit => edit.intent === 'Reformulate')
     for (const edit of edits) {
-      if (intent === 'Correct' && edit.intent === 'Reformulate') continue
-      if (intent === 'Reformulate' && edit.intent === 'Correct' && alternatives.some(alt => overlaps(alt, edit))) continue
+      if (edit.intent === 'Reformulate') continue
       if (cursor < edit.start) pieces.push({ start: cursor, end: edit.start })
       pieces.push({ start: edit.start, end: edit.end, edit })
       cursor = edit.end
@@ -145,11 +152,21 @@ export function cleanText(doc: DocumentText, passage: Passage) {
   return passage.pieces.map(p => p.edit?.text ?? doc.text.slice(p.start, p.end)).join('')
 }
 
+// Leave unchanged sentence separators outside the teaching mark.
+function trimSeparators(doc: DocumentText, range: Span, text: string) {
+  while (range.end > range.start && text && /\s/.test(doc.text[range.end - 1])
+    && doc.text[range.end - 1] === text.at(-1)) {
+    range.end--
+    text = text.slice(0, -1)
+  }
+  return text
+}
+
 // Resolve a replacement in the editable text to the matching sentence(s)
 // in the verified baseline. A previous edit can be longer or shorter than
 // its original, so the two documents have different character offsets.
-export function teach(doc: DocumentText, text: string, intent: Intent, caret: number) {
-  const parts = passages(doc, intent)
+export function teach(doc: DocumentText, text: string, caret: number) {
+  const parts = passages(doc)
   const previous = parts.map(p => cleanText(doc, p))
   const old = previous.join('')
   if (old === text || !parts.length) return doc
@@ -166,14 +183,42 @@ export function teach(doc: DocumentText, text: string, intent: Intent, caret: nu
   let last = first, right = left + previous[first].length
   while (right < end && last + 1 < parts.length) right += previous[++last].length
   const range = { start: parts[first].start, end: parts[last].end }
-  let replacement = text.slice(left, right + delta)
-  // Leave unchanged sentence separators outside the teaching mark.
-  while (range.end > range.start && replacement && /\s/.test(doc.text[range.end - 1])
-    && doc.text[range.end - 1] === replacement.at(-1)) {
-    range.end--
-    replacement = replacement.slice(0, -1)
-  }
-  return annotate(doc, range, intent, replacement)
+  const replacement = trimSeparators(doc, range, text.slice(left, right + delta))
+  return annotate(doc, range, 'Correct', replacement)
+}
+
+// An alternative being written: the verified sentences it belongs to, where
+// their corrected wording sits in the editable text, and the text to start from.
+export type Draft = { range: Span; wording: Span; text: string; caret: number }
+
+function wordings(doc: DocumentText) {
+  let offset = 0
+  return passages(doc).map(passage => {
+    const text = cleanText(doc, passage)
+    const start = offset
+    offset += text.length
+    return { passage, start, end: start + text.trimEnd().length }
+  })
+}
+
+// Text typed over a selection starts from the whole corrected sentence(s).
+// The selection is measured in the editable text, like the caret in teach().
+export function draftOver(doc: DocumentText, selection: Span, typed: string): Draft | null {
+  const touched = wordings(doc).filter(part => part.start < part.end && overlaps(part, selection))
+  if (!touched.length) return null
+  const wording = { start: touched[0].start, end: touched.at(-1)!.end }
+  const range = { start: touched[0].passage.start, end: touched.at(-1)!.passage.end }
+  const corrected = trimSeparators(doc, range, correctedRange(doc, range)).trimEnd()
+  const before = corrected.slice(0, Math.max(0, selection.start - wording.start))
+    + typed.replace(/\r\n?/g, '\n')
+  const after = corrected.slice(Math.min(selection.end, wording.end) - wording.start)
+  return { range, wording, text: before + after, caret: before.length }
+}
+
+export function draftOf(doc: DocumentText, alternative: Edit): Draft {
+  const { start, end } = wordings(doc).find(part => part.passage.alternatives.includes(alternative))!
+  const { text } = alternative
+  return { range: alternative, wording: { start, end }, text, caret: text.length }
 }
 
 export function handout(doc: DocumentText) {
@@ -184,7 +229,8 @@ export type History = { doc: DocumentText; past: DocumentText[]; future: Documen
 export type Action =
   | { type: 'speech'; result: Final }
   | { type: 'fix'; text: string; caret?: number }
-  | { type: 'teach'; intent: Intent; text: string; caret: number }
+  | { type: 'teach'; text: string; caret: number }
+  | { type: 'reformulate'; range: Span; text: string }
   | { type: 'undo' | 'redo' | 'example' }
 
 export function history(doc = documentText()): History {
@@ -211,7 +257,8 @@ export function transcript(state: History, action: Action): History {
     return { doc: restore(last, doc), past: [...past, doc], future: future.slice(0, -1) }
   }
   const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
-    : action.type === 'teach' ? teach(doc, action.text, action.intent, action.caret)
+    : action.type === 'teach' ? teach(doc, action.text, action.caret)
+    : action.type === 'reformulate' ? annotate(doc, action.range, 'Reformulate', action.text)
     : { ...exampleDocument(), speech: doc.speech }
   if (next === doc) return state
   return { doc: next, past: [...past.slice(-99), doc], future: [] }

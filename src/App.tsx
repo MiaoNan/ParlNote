@@ -3,13 +3,12 @@ import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight,
 import { Review, TranscriptField } from './Editor'
 import { Language, Recorder } from './Recorder'
 import { Export } from './Export'
-import { history, transcript, type History, type Intent, type View } from './transcript'
+import { history, transcript, type History, type View } from './transcript'
 import { useSpeech, type SpeechSettings } from './useSpeech'
 
 type Question = {
   history: History
   view: View
-  intent: Intent
   review: boolean
   finished: boolean
   example: boolean
@@ -19,7 +18,7 @@ type Question = {
 
 function blankQuestion(): Question {
   return {
-    history: history(), view: 'Corrections', intent: 'Correct', review: false,
+    history: history(), view: 'Corrections', review: false,
     finished: false, example: false, duration: 0, recorded: 0,
   }
 }
@@ -49,7 +48,6 @@ function Workspace({ questions, index, settings, move }: {
   const [current, dispatch] = useReducer(transcript, initial.history)
   const { doc, past, future } = current
   const [view, setView] = useState(initial.view)
-  const [intent, setIntent] = useState(initial.intent)
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
   const [finished, setFinished] = useState(initial.finished)
@@ -86,7 +84,6 @@ function Workspace({ questions, index, settings, move }: {
 
   function beginReview() {
     setReview(true)
-    setIntent('Correct')
     setView('Corrections')
   }
 
@@ -108,7 +105,7 @@ function Workspace({ questions, index, settings, move }: {
       setView('Corrections')
     } else {
       move(action, {
-        history: current, view, intent, finished, example,
+        history: current, view, finished, example,
         review: review || (mic.phase === 'Stopped' && hasText && transition.current !== null),
         duration: elapsed(), recorded: mic.elapsed,
       }, { language: mic.language, mode: mic.mode })
@@ -139,11 +136,6 @@ function Workspace({ questions, index, settings, move }: {
     origin.current ??= performance.now()
     dispatch({ type: 'fix', text, caret })
     setExample(false)
-  }
-
-  function choose(next: Intent) {
-    if (view === 'Original') setView('Corrections')
-    setIntent(next)
   }
 
   useEffect(() => {
@@ -198,9 +190,8 @@ function Workspace({ questions, index, settings, move }: {
             <div className="sheet-actions">
               {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
                 <button className="quiet" onClick={() => setReview(false)}>Fix transcript</button>
-                {(['Correct', 'Reformulate'] as const).map(option =>
-                  <button key={option} aria-pressed={view !== 'Original' && intent === option}
-                    onMouseDown={e => e.preventDefault()} onClick={() => choose(option)}>{option}</button>)}
+                <button aria-pressed={view !== 'Original'}
+                  onMouseDown={e => e.preventDefault()} onClick={() => setView('Corrections')}>Correct</button>
               </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>
                 : hasText ? <button className="add" onClick={() => interrupted ? mic.stop() : beginReview()}>Review text <ArrowRight size={16} /></button>
                 : <button className="link" onClick={() => {
@@ -220,8 +211,9 @@ function Workspace({ questions, index, settings, move }: {
             </div>
           </div>
           {reviewing
-            ? <Review doc={doc} view={view} intent={intent} finished={finished}
-                update={(text, caret) => dispatch({ type: 'teach', intent, text, caret })} />
+            ? <Review doc={doc} view={view} finished={finished}
+                update={(text, caret) => dispatch({ type: 'teach', text, caret })}
+                reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />
             : <TranscriptField text={doc.text} update={update} composing={composing} />}
           <footer>
             <div className="live" role="status">
@@ -230,8 +222,8 @@ function Workspace({ questions, index, settings, move }: {
             </div>
             {(!listening || !mic.interim) && <span className="hint">
               {finished ? 'Read-only. Choose Edit to make changes.'
-                : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct or Reformulate to edit.'
-                : intent === 'Correct' ? 'Edit in place to track corrections.' : 'Rewrite in place. Clear the alternative to remove it.'
+                : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct to edit.'
+                : 'Edit in place to correct. Select text and type to reformulate.'
                 : doc.edits.length ? 'Changing marked text clears the affected edit. Undo restores it.'
                 : recording ? 'Edits fix the transcript. Stop to review.'
                 : 'Type or dictate, then review your text.'}

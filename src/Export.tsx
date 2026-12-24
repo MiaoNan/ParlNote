@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { PassageText } from './Editor'
 import { cleanText, handout, time, type DocumentText, type Passage } from './transcript'
@@ -8,10 +8,14 @@ type Snapshot = { number: number; doc: DocumentText; duration: number; passages:
 
 export function Export({ pages }: { pages: Page[] }) {
   const [snapshot, setSnapshot] = useState<Snapshot[]>([])
+  // The reformulation window can still change the pages in beforeprint.
+  const latest = useRef(pages)
+  useLayoutEffect(() => { latest.current = pages })
 
   useEffect(() => {
     const before = () => {
-      const printed = pages.flatMap((page, i) => {
+      window.dispatchEvent(new Event('savedraft'))
+      const printed = latest.current.flatMap((page, i) => {
         const passages = handout(page.doc)
         return passages.length ? [{ doc: page.doc, duration: page.duration(), number: i + 1, passages }] : []
       })
@@ -24,7 +28,7 @@ export function Export({ pages }: { pages: Page[] }) {
       window.removeEventListener('beforeprint', before)
       window.removeEventListener('afterprint', after)
     }
-  }, [pages])
+  }, [])
 
   return snapshot.length > 0 && <article className="print-only">
     <h1>French speaking practice</h1>
