@@ -150,6 +150,25 @@ test('select a phrase across speech results and correct only the selection', asy
   await expect(review).toHaveText('Hier, je suis allé au marché. Ensuite, je suis rentré.')
 })
 
+test('a key that lands before a new phrase is drawn keeps both', async ({ page }) => {
+  await fakeSpeech(page)
+  const input = page.getByRole('textbox')
+  await page.evaluate(() => window.fake.emit(['Je vais à Pari.']))
+  await input.focus()
+  await input.evaluate((t: HTMLTextAreaElement) => {
+    t.setSelectionRange(14, 14)
+    // One task, so the key follows the phrase as closely as it can.
+    window.fake.emit(['Je vais à Pari.', 'Oui.', 'Oui.'])
+    document.execCommand('insertText', false, 's')
+  })
+  await expect(input).toHaveValue('Je vais à Paris. Oui. Oui.')
+  expect(await input.evaluate((t: HTMLTextAreaElement) => [t.selectionStart, t.selectionEnd])).toEqual([15, 15])
+  await input.press('Control+z')
+  await expect(input).toHaveValue('Je vais à Pari. Oui. Oui.')
+  await input.press('Control+Shift+z')
+  await expect(input).toHaveValue('Je vais à Paris. Oui. Oui.')
+})
+
 test('unexpected end and permission denial keep manual typing available', async ({ page }) => {
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.onend())
