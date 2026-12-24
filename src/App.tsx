@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowRight, AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, FilePlus, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Review, TranscriptField } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
 import { Export } from './export/Export'
@@ -61,7 +61,7 @@ function Workspace({ questions, index, settings, missed, move }: {
   const origin = useRef<number | null>(initial.duration && !initial.finished ? performance.now() : null)
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
-  const transition = useRef<'finish' | 'print' | -1 | 1 | null>(null)
+  const transition = useRef<'finish' | 'print' | 'new' | -1 | 1 | null>(null)
   const shown = useRef('')
   // The text field is open for dictation, not because the teacher chose Fix transcript.
   const dictated = useRef(false)
@@ -101,7 +101,7 @@ function Workspace({ questions, index, settings, missed, move }: {
     setView('Corrections')
   }
 
-  function leave(action: 'finish' | 'print' | -1 | 1) {
+  function leave(action: 'finish' | 'print' | 'new' | -1 | 1) {
     if (recording || (interrupted && action !== 'print')) {
       // Wait for any final result from stop() before snapshotting this question.
       // After an interruption there is none, but stop() clears it and opens review.
@@ -123,7 +123,8 @@ function Workspace({ questions, index, settings, missed, move }: {
     } else {
       // The teacher left before a new warning could appear here.
       const warning = transition.current !== null && mic.warning !== shown.current ? `Question ${index + 1}: ${mic.warning}` : ''
-      move(action, {
+      // A new page goes after the last question, however many follow this one.
+      move(action === 'new' ? questions.length - index : action, {
         history: transcript(current, { type: 'dismiss' }), view, finished, example,
         review: review || (hasText && dictated.current),
         duration: elapsed(), recorded: mic.elapsed,
@@ -219,7 +220,11 @@ function Workspace({ questions, index, settings, missed, move }: {
         </div>
       </header>
       <main className="frame">
-        <Recorder mic={mic} view={view} setView={setView} reviewing={reviewing} locked={finished} />
+        <Recorder mic={mic} locked={finished}>
+          {finished && <button className="secondary" disabled={mic.busy} onClick={() => leave('new')}>
+            <FilePlus size={16} />New page
+          </button>}
+        </Recorder>
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" aria-label="French transcript">
           <div className="sheet-heading">
@@ -229,26 +234,30 @@ function Workspace({ questions, index, settings, missed, move }: {
                 onClick={() => dispatch({ type: 'clear' })}>Example <X size={13} /></button>}
             </div>
             <div className="sheet-actions">
-              {!finished && (reviewing ? <div className="intents" role="group" aria-label="Editing mode">
-                <button className="quiet" onClick={() => {
+              {!finished && (reviewing || (hasText && !recording) ? <div className="switch" role="group" aria-label="Editing mode">
+                <button aria-pressed={!reviewing} onClick={() => {
                   dictated.current = false
                   setReview(false)
                 }}>Fix transcript</button>
-                <button aria-pressed={view !== 'Original'}
-                  onMouseDown={e => e.preventDefault()} onClick={() => setView('Corrections')}>Correct</button>
+                <button aria-pressed={reviewing} onMouseDown={e => e.preventDefault()}
+                  onClick={() => { if (!reviewing) interrupted ? mic.stop() : beginReview() }}>Correct</button>
               </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>
-                : hasText ? <button className="add" onClick={() => interrupted ? mic.stop() : beginReview()}>Review text <ArrowRight size={16} /></button>
                 : <button className="link" onClick={() => {
                     dispatch({ type: 'example' })
                     setExample(true)
                     beginReview()
                   }}><BookOpenText size={17} />Try example</button>)}
-              {finished
-                ? <button className="secondary finish" onClick={() => {
-                    if (duration.current) origin.current = performance.now()
-                    setFinished(false)
-                    setView('Corrections')
-                  }}><PencilLine size={15} />Edit</button>
+              {finished ? <>
+                <div className="switch" role="group" aria-label="Transcript view">
+                  {(['Original', 'Corrections'] as const).map(name =>
+                    <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
+                </div>
+                <button className="secondary finish" onClick={() => {
+                  if (duration.current) origin.current = performance.now()
+                  setFinished(false)
+                  setView('Corrections')
+                }}><PencilLine size={15} />Edit</button>
+              </>
                 : hasText && <button className="primary finish" disabled={mic.busy} onClick={() => leave('finish')}>
                     <Check size={16} />Finish
                   </button>}
@@ -270,8 +279,7 @@ function Workspace({ questions, index, settings, missed, move }: {
             </div>
             {!notice && (!listening || !mic.interim) && <span className="hint">
               {finished ? 'Read-only. Choose Edit to make changes.'
-                : reviewing ? view === 'Original' ? 'Original is read-only. Choose Correct to edit.'
-                : 'Edit in place to correct. Select text and type to reformulate.'
+                : reviewing ? 'Edit in place to correct. Select text and type to reformulate.'
                 : doc.edits.length ? 'Changing marked text clears the affected edit. Undo restores it.'
                 : recording ? 'Edits fix the transcript. Stop to review.'
                 : 'Type or dictate, then review your text.'}

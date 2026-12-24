@@ -441,7 +441,7 @@ describe('edits on blank lines and repeated sentences', () => {
 describe('independent correction and reformulation', () => {
   const original = 'Je vais à le cinéma.'
   const corrected = 'Je vais au cinéma.'
-  const alternative = 'Je me rends au cinéma.'
+  const alternative = 'me rends'
   const marked = teach(documentText(original), corrected, 10)
 
   it('starts the alternative from clean corrected text and keeps both independent', () => {
@@ -460,7 +460,7 @@ describe('independent correction and reformulation', () => {
     expect(clean(changed)).toBe('Je vais au théâtre.')
   })
 
-  it.each(['', '  ', corrected, corrected + '\n'])('removing a green alternative restores the correction (%j)', replacement => {
+  it.each(['', '  ', 'vais', 'vais\n'])('removing a green alternative restores the correction (%j)', replacement => {
     const doc = reformulate(marked, 'vais', 'me rends')
     expect(annotate(doc, doc.edits[1], 'Reformulate', replacement)).toEqual(marked)
   })
@@ -468,7 +468,7 @@ describe('independent correction and reformulation', () => {
   it('removing an alternative without a correction leaves the verified sentence intact', () => {
     const baseline = documentText('Bonjour. Au revoir.')
     const doc = reformulate(baseline, 'Bonjour', 'Salut')
-    expect(alternatives(doc)).toEqual(['Salut.'])
+    expect(alternatives(doc)).toEqual(['Salut'])
     const cleared = annotate(doc, doc.edits[0], 'Reformulate', '')
     expect(cleared).toEqual(baseline)
     expect(annotated(cleared)).toEqual([])
@@ -478,24 +478,22 @@ describe('independent correction and reformulation', () => {
 describe('typing over a selection', () => {
   const doc = documentText("Je vais au cinéma. J'ai beaucoup aimé le film.\n\nEt toi ?")
 
-  it('starts from the whole sentence, with the caret after the typed text', () => {
+  it('opens with just the selected words and the typed replacement', () => {
     const draft = typeOver(doc, 'beaucoup aimé', 'a')!
-    expect(draft.text).toBe("J'ai a le film.")
-    expect(draft.caret).toBe("J'ai a".length)
-    expect(doc.text.slice(draft.range.start, draft.range.end)).toBe("J'ai beaucoup aimé le film.")
-    expect(draft.wording).toEqual(draft.range)
+    expect(draft.text).toBe('a')
+    expect(draft.caret).toBe(1)
+    expect(draft.source).toBe('beaucoup aimé')
+    expect(doc.text.slice(draft.range.start, draft.range.end)).toBe(draft.source)
   })
 
   it.each([
-    ['cinéma. J', 'X', "Je vais au X'ai beaucoup aimé le film."],
-    [' Je', 'X', "X vais au cinéma."],
-    [" J'ai", 'On a', 'On a beaucoup aimé le film.'],
-    ['film.\n\nEt', 'film, et', "J'ai beaucoup aimé le film, et toi ?"],
-    ['film.\n\n', 'livre.', "J'ai beaucoup aimé le livre."],
-    ['aimé le', 'ri\r\ndu', "J'ai beaucoup ri\ndu film."],
-  ])('covers every sentence %j touches, and no other', (selected, typed, text) => {
+    ['cinéma. J', 'X'], [' Je', 'X'], [" J'ai", 'On a'],
+    ['film.\n\nEt', 'film, et'], ['film.\n\n', 'livre.'], ['aimé le', 'ri\r\ndu'],
+  ])('keeps the exact wording of %j without enclosing spaces', (selected, typed) => {
     const spaced = documentText(' ' + doc.text)
-    expect(typeOver(spaced, selected, typed)!.text.trim()).toBe(text)
+    const draft = typeOver(spaced, selected, typed)!
+    expect(draft.source).toBe(selected.trim())
+    expect(draft.text).toBe(typed.replace(/\r\n/g, '\n'))
   })
 
   it('leaves the space between sentences to a correction', () => {
@@ -507,44 +505,120 @@ describe('typing over a selection', () => {
 
   it('opens without the line break that a correction ends in', () => {
     const doc = teach(documentText('A bon. Oui.'), 'A bon.\n Oui.', 7)
-    expect(typeOver(doc, 'A ', 'Zut')!.text).toBe('Zutbon.')
+    expect(typeOver(doc, 'A ', 'Zut')!.text).toBe('Zut')
   })
 
   it('covers words typed on a blank line', () => {
     const doc = teach(documentText('A bon.\n\nBonjour.'), 'A bon.\nEnsuite on part.\nBonjour.', 23)
     const draft = typeOver(doc, 'A bon.\nEnsuite', 'Puis')!
-    expect(draft).toMatchObject({ range: { start: 0, end: 8 }, text: 'Puis on part.' })
+    expect(draft).toMatchObject({ range: { start: 0, end: 14 }, text: 'Puis', source: 'A bon.\nEnsuite' })
     const saved = annotate(doc, draft.range, 'Reformulate', draft.text)
-    expect(handout(saved).map(part => part.alternatives.length)).toEqual([1, 0])
-    expect(annotate(doc, draft.range, 'Reformulate', 'A bon.\nEnsuite on part.')).toBe(doc)
-    expect(typeOver(doc, 'Ensuite', 'Puis')!.text).toBe('Puis on part.')
+    expect(handout(saved).map(part => part.alternatives.length)).toEqual([1, 0, 0])
+    expect(annotate(doc, draft.range, 'Reformulate', 'A bon.\nEnsuite')).toBe(doc)
+    expect(typeOver(doc, 'Ensuite', 'Puis')!.text).toBe('Puis')
   })
 
   it('stores nothing for the corrected wording of a sentence that has grown', () => {
     const saved = reformulate(documentText('Je vais au cinéma.'), 'vais', 'me rends')
     const grown = fix(saved, 'Hier Je vais au cinéma.', 5)
     const { range } = draftOf(grown, grown.edits[0])
-    expect(annotate(grown, range, 'Reformulate', 'Hier Je vais au cinéma.').edits).toEqual([])
+    expect(annotate(grown, range, 'Reformulate', 'vais').edits).toEqual([])
   })
 
   it('finds the sentence when a correction before it changed the length', () => {
     const shorter = teach(documentText('Je vais à le cinéma. Et toi ?'), 'Je vais au cinéma. Et toi ?', 10)
-    const { range, wording, text } = typeOver(shorter, 'toi', 'vous')!
-    const saved = annotate(shorter, range, 'Reformulate', text)
-    expect(draftOf(saved, saved.edits[1]).wording).toEqual(wording)
-    expect(text).toBe('Et vous ?')
-    expect(shorter.text.slice(range.start, range.end)).toBe('Et toi ?')
-    expect(clean(shorter).slice(wording.start, wording.end)).toBe('Et toi ?')
+    const draft = typeOver(shorter, 'toi', 'vous')!
+    const saved = annotate(shorter, draft.range, 'Reformulate', draft.text)
+    expect(draftOf(saved, saved.edits[1])).toEqual(draft)
+    expect(draft.source).toBe('toi')
+    expect(draft.text).toBe('vous')
   })
 
-  it('replaces the alternative it overlaps and opens a saved one as it was', () => {
+  it('tracks independent phrases in a sentence through corrections and transcript fixes', () => {
     let next = reformulate(doc, 'beaucoup aimé', 'adoré')
-    next = reformulate(next, "film.\n\nEt", 'film. Et')
-    expect(alternatives(next)).toEqual(["J'ai beaucoup aimé le film. Et toi ?"])
-    const [edit] = next.edits
-    const draft = draftOf(next, edit)
-    expect(draft).toMatchObject({ text: edit.text, caret: edit.text.length })
-    expect(clean(next).slice(draft.wording.start, draft.wording.end)).toBe("J'ai beaucoup aimé le film.\n\nEt toi ?")
+    next = reformulate(next, 'le film', 'la séance')
+    next = teach(next, clean(next).replace('vais', 'retourne'), 11)
+    next = fix(next, 'Hier. ' + next.text, 6)
+    const read = () => next.edits.filter(e => e.intent === 'Reformulate').map(e => draftOf(next, e).source)
+    expect(read()).toEqual(['beaucoup aimé', 'le film'])
+    const merged = typeOver(next, 'aimé le film', ' !')!
+    expect(merged.source).toBe('beaucoup aimé le film')
+    expect(merged.text).toBe('adoré la séance !')
+    expect(merged.caret).toBe(merged.text.length)
+    next = annotate(next, merged.range, 'Reformulate', merged.text)
+    expect(alternatives(next)).toEqual(['adoré la séance !'])
+    expect(read()).toEqual(['beaucoup aimé le film'])
+  })
+
+  it('edits an existing reformulation in place when selecting within or equal to its range', () => {
+    const saved = reformulate(doc, 'beaucoup aimé', 'adoré')
+    const existing = saved.edits[0]
+    for (const selection of ['beaucoup', 'aimé', ' beaucoup ', 'beaucoup aimé']) {
+      const draft = typeOver(saved, selection, ' vraiment')!
+      expect(draft.range).toEqual({ start: existing.start, end: existing.end })
+      expect(draft.source).toBe('beaucoup aimé')
+      expect(draft.text).toBe('adoré vraiment')
+      expect(draft.caret).toBe('adoré vraiment'.length)
+    }
+    const updated = annotate(saved, existing, 'Reformulate', 'adoré vraiment')
+    expect(updated.edits).toEqual([{ ...existing, text: 'adoré vraiment' }])
+  })
+
+  it('expands the range and keeps existing text when selecting beyond a reformulation', () => {
+    const saved = reformulate(doc, 'beaucoup aimé', 'adoré')
+    const cases = [
+      ["J'ai beaucoup", "J'ai beaucoup aimé", ' !'],
+      ['aimé le film', 'beaucoup aimé le film', ' ce film'],
+      ["J'ai beaucoup aimé le film", "J'ai beaucoup aimé le film", ' vraiment'],
+      [' aimé le ', 'beaucoup aimé le', ' ce'],
+    ] as const
+    for (const [selection, expectedSource, typed] of cases) {
+      const draft = typeOver(saved, selection, typed)!
+      expect(draft.source).toBe(expectedSource)
+      expect(doc.text.slice(draft.range.start, draft.range.end)).toBe(expectedSource)
+      expect(draft.text).toBe('adoré' + typed)
+      expect(draft.caret).toBe(draft.text.length)
+    }
+    // Selecting an adjacent phrase with a trailing space does not overlap.
+    const adjacent = typeOver(saved, "J'ai ", 'On a')!
+    expect(adjacent.source).toBe("J'ai")
+    expect(adjacent.text).toBe('On a')
+    // Expanding saves as one undo step and replaces the original highlight range.
+    const expanded = typeOver(saved, 'aimé le film', ' ce film')!
+    const next = transcript(history(saved), { type: 'reformulate', range: expanded.range, text: expanded.text })
+    expect(next.doc.edits).toHaveLength(1)
+    expect(draftOf(next.doc, next.doc.edits[0]).source).toBe('beaucoup aimé le film')
+    expect(alternatives(next.doc)).toEqual(['adoré ce film'])
+    expect(transcript(next, { type: 'undo' }).doc).toEqual(saved)
+  })
+
+  it('merges multiple overlapping reformulations across their combined range', () => {
+    let saved = reformulate(doc, 'beaucoup aimé', 'adoré')
+    saved = reformulate(saved, 'le film', 'la séance')
+    const draft = typeOver(saved, 'aimé le', '\r\n?')!
+    expect(draft.source).toBe('beaucoup aimé le film')
+    expect(draft.text).toBe('adoré la séance\n?')
+    expect(draft.caret).toBe(draft.text.length)
+    const merged = annotate(saved, draft.range, 'Reformulate', draft.text)
+    expect(merged.edits).toHaveLength(1)
+    expect(draftOf(merged, merged.edits[0]).source).toBe('beaucoup aimé le film')
+    expect(alternatives(merged)).toEqual(['adoré la séance\n?'])
+  })
+
+  it('targets a corrected insertion and keeps it independent from nearby changes', () => {
+    const corrected = teach(documentText('Il va bien.'), 'Il va très bien.', 11)
+    const saved = reformulate(corrected, 'très', 'vraiment')
+    const shifted = teach(saved, 'Il ira très bien.', 6)
+    const edit = shifted.edits.find(e => e.intent === 'Reformulate')!
+    expect(draftOf(shifted, edit).source).toBe('très')
+    expect(annotate(shifted, edit, 'Reformulate', '')).toEqual(teach(corrected, 'Il ira très bien.', 6))
+  })
+
+  it('keeps repeated selections separate and moves the second after an earlier insertion', () => {
+    const original = documentText('Oui oui oui.')
+    const saved = annotate(original, { start: 8, end: 11 }, 'Reformulate', 'certes')
+    const shifted = teach(saved, 'Oui oui oui oui.', 8)
+    expect(shifted.edits.find(e => e.intent === 'Reformulate')).toMatchObject({ start: 12, end: 15 })
   })
 
   it('counts one undo step for a save and none when nothing changed', () => {
@@ -556,7 +630,7 @@ describe('typing over a selection', () => {
     const undone = transcript(saved, { type: 'undo' })
     expect(undone.doc).toEqual(doc)
     expect(save(undone, '')).toBe(undone)
-    expect(save(undone, "J'ai beaucoup aimé le film.")).toBe(undone)
+    expect(save(undone, "beaucoup aimé")).toBe(undone)
     expect(transcript(undone, { type: 'redo' }).doc).toEqual(saved.doc)
   })
 })

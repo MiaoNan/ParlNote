@@ -1,6 +1,6 @@
-import type { MouseEvent } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { AudioLines, ChevronDown, Cloud, Info, Mic, Play, ShieldCheck, Square } from 'lucide-react'
-import { time, type View } from '../transcript/transcript'
+import { time } from '../transcript/transcript'
 import type { Processing } from './speech'
 import type { useSpeech } from './useSpeech'
 
@@ -22,13 +22,10 @@ export function Language({ mic, locked }: { mic: MicState; locked: boolean }) {
   </label>
 }
 
-export function Recorder({ mic, view, setView, reviewing, locked }: {
-  mic: MicState; view: View; setView: (view: View) => void; reviewing: boolean; locked: boolean
-}) {
+export function Recorder({ mic, locked, children }: { mic: MicState; locked: boolean; children?: ReactNode }) {
   const listening = mic.phase === 'Listening'
   const canStop = listening || mic.phase === 'Starting'
   const local = mic.mode === 'local'
-  const views: View[] = ['Original', 'Corrections']
   // The button changes under the pointer. A double click must not undo itself.
   const once = (action: () => void) => (e: MouseEvent) => { if (e.detail < 2) action() }
   return <>
@@ -61,9 +58,7 @@ export function Recorder({ mic, view, setView, reviewing, locked }: {
           <div id="recognition-tip" popover="auto">{shortPhraseHint}</div>
         </div>}
       </div>
-      {reviewing && <div className="views" role="group" aria-label="Transcript view">
-        {views.map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
-      </div>}
+      {children}
     </div>
     {!local && <div role="note" className="notice">Audio may be sent to the browser’s speech service and may require internet access.</div>}
     {!locked && mic.message && <div role="alert" className="notice">

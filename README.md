@@ -14,7 +14,7 @@ ParlNote keeps transcription errors separate from language corrections. All thre
 | --- | --- | --- |
 | **Fix transcript** | The speech recognizer misheard a word. Update the transcript without marking a learner error. | The learner said *Lyon*, but the transcript reads *Lille*. Replace *Lille* with *Lyon*. |
 | **Correct** | The learner made a grammar or vocabulary error. The transcript shows deletions in red and additions in green. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
-| **Reformulation** | Offer another way to express the same idea. Select text and type over it. The suggestion appears below the sentence. Existing corrections stay in place. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
+| **Reformulation** | Offer a different way to express the selected words. The suggestion appears directly below them, with existing corrections intact. | *beaucoup aimé* → *adoré* |
 
 ## Run locally
 
@@ -30,9 +30,9 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 ## Using ParlNote in a lesson
 
 1. **Capture an answer.** Choose **French (France)** or **French (Canada)** and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening.
-2. **Review the wording.** Select **Stop** after dictation or **Review text** after typing or an interruption. **Correct** is active by default. Edit the current wording directly. To correct selected words, delete them before you type. Red strikethroughs are protected. Select **Resume** to record more.
-3. **Suggest an alternative.** Select the words to change and start typing. A small window opens with the whole corrected sentence and your words in place of the selection. Press Enter or select **Done** to save, or press Esc to cancel. Click the green alternative to edit it. Clear its text to remove it.
-4. **Compare and finish.** Switch between **Original** and **Corrections** to review the feedback. Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Finish** to make the question read-only and **Edit** to reopen it.
+2. **Review the wording.** Select **Stop** after dictation, or switch from **Fix transcript** to **Correct** after typing or an interruption. **Correct** is active by default in review. Edit the current wording directly. To correct selected words, delete them before you type. Red strikethroughs are protected. Select **Resume** to record more.
+3. **Suggest an alternative.** Select *beaucoup aimé* and type *adoré*. The window shows only your selection and your proposed wording. Press Enter or **Done** to save, or Esc to cancel. The original words stay highlighted. Click the green suggestion to revise it, or clear it to remove it. The up and down arrows move between lines of the transcript.
+4. **Compare and finish.** Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Finish** to make the question read-only, then switch between **Original** and **Corrections** to review the feedback. **Edit** reopens the question, and **New page** starts a blank question.
 5. **Move between questions.** Use **Previous page** and **Next page**. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
 6. **Export the handout.** Select **Export PDF**, then choose **Save as PDF** in the Chrome print dialog. The handout includes every question that has text, with its corrections and alternatives. If you are still recording, ParlNote stops the recording and waits for the last words before it opens the dialog. Use A4 paper and turn off browser headers and footers.
 

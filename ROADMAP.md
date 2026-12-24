@@ -4,7 +4,7 @@
 
 ## Next steps
 
-- [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Keep the corrected wording and show the replacement as a green alternative. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
+- [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Mark just the selected words and display the editable green alternative directly beneath them. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
 - [x] Simplify recording controls so **Pause** and **Stop** never appear together. Keep a clear way to resume recording or move into review.
 
 ## Recommended approach
@@ -18,9 +18,9 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 1. **Input.** The Web Speech adapter asks the browser to listen to its default microphone. No separate media recorder or duplicate microphone stream is needed. The adapter owns recognition capability checks and browser callbacks. It emits status, interim text, final text and errors. A fake adapter can supply the same events in tests.
 2. **Recognition lifecycle.** The recording controller tracks user intent, run identity, active listening time and cleanup. Handle changed results from `resultIndex`, accounting for the interim tail shrinking. Deduplicate final events by session, run and result index. Identical words at separate indices are legitimate. Finish the previous run before starting another. Invalidate stale callbacks and pending setup promises on reset.
 3. **Transcript.** Store the verified document, speech source records and separate correction and reformulation layers. Edits within each layer are non-overlapping. Undo and redo reapply newer final speech results to earlier snapshots.
-4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks and reformulation labels when reading the teacher's edited text. Keep the caret in the editable wording. Open the reformulation window when the teacher types over a selection, never when a selection changes.
+4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks when reading the teacher's edited text. Place reformulations outside the editable element so vertical caret movement skips them. Keep the caret in the editable wording. Open the reformulation window when the teacher types over a selection, never when a selection changes.
 5. **Comparison.** Split French words with `Intl.Segmenter` and align them with jsdiff's `diffArrays`. Compare Unicode NFC copies while retaining raw text. Then compare the spacing between the aligned words. Check apostrophes, hyphens, punctuation and spacing against the fixtures. Keep changes as text spans. Always compute them from verified and latest corrected text. Bypass diffing for reformulations.
-6. **Presentation and export.** Offer Original and Corrections. A reformulation starts from the clean corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print every question that has text from a snapshot. Use print CSS and the browser dialog.
+6. **Presentation and export.** Offer Original and Corrections. Each reformulation refers to a selection in the corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print every question that has text from a snapshot. Use print CSS and the browser dialog.
 
 ### Proposed state
 
@@ -28,7 +28,7 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 | --- | --- |
 | Practice session | Stable `id`, `title`, `language`, `createdAt`, optional `startedAt`, elapsed `durationMs`, cumulative `listeningMs` and ordered `segments`. Use ISO timestamps for dates and a monotonic clock for elapsed intervals. |
 | Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working start and end in the document. |
-| Educational edit | A start and end in verified text, the current replacement string and the teacher's intent. Compute sentence boundaries independently of microphone events. A later edit replaces only the matching intent on that passage. |
+| Educational edit | Offsets in verified text for corrections or in corrected text for reformulations, the current replacement string and the teacher's intent. Compute sentence boundaries independently of microphone events. A later edit replaces only the matching intent on that passage. |
 | Transient state | Recognition instance, run identifiers, capability status, live hypotheses, focus, follow mode, display mode and undo stacks stay outside the session record. Exclude them from print data. |
 
 This boundary lets another recognizer deliver the same events later. The editor only needs document text and teacher actions. No persistence layer or synchronization protocol is needed for v0.1.
