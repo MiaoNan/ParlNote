@@ -31,7 +31,7 @@ ParlNote asks the browser what it can do and checks what it receives, so no vers
 ## Setup
 
 1. Choose the source beside the recording button, then the recognition mode.
-2. Select **Start recording**. If ParlNote asks for the French language pack, set it up first.
+2. Select **Start recording**. The first recording may install the language pack. Wait for **Listening**.
 3. In Chrome's dialog, choose the meeting window, the tab or the screen. Turn on its audio, then share.
 4. The bars beside the clock move when sound arrives, and the line below the toolbar says **Audio detected**.
 
@@ -62,7 +62,7 @@ ParlNote asks the browser what it can do and checks what it receives, so no vers
 | **Audio muted by the browser** | Check the sound in the meeting. Then select **Share again** or another source. |
 | **Audio sharing ended** | The window or tab was closed, or someone selected **Stop sharing** in Chrome. Your text is safe. Record again to choose the audio. |
 | No windows in the dialog, on a Mac | Allow Chrome in System Settings, then restart it. |
-| Sound is detected but no text appears | Check the French locale. Try the other recognition mode. |
+| Sound is detected but no text appears | Check the recognition language. Try the other recognition mode. |
 | You no longer hear the meeting | ParlNote doesn't change what you hear. Check the output device in the meeting application. |
 
 ## What has been checked
