@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
-import { installPack, PackNeeded, prepareSpeech, SpeechProblem, type Processing, type Quality } from './speech'
+import { acceptsTrack, installPack, PackNeeded, prepareSpeech, SpeechProblem, type Processing, type Quality } from './speech'
+import { CaptureProblem, type Capture, type Source } from '../audio/capture'
+import type { SharedAudio } from '../audio/useCapture'
 
-type Phase = 'Ready' | 'Starting' | 'Listening' | 'Stopping' | 'Stopped' | 'Interrupted' | 'Installing' | 'Recognition unavailable'
+type Phase = 'Ready' | 'Selecting audio' | 'Starting' | 'Listening' | 'Stopping' | 'Stopped' | 'Interrupted' | 'Installing' | 'Recognition unavailable'
 type Run = Awaited<ReturnType<typeof prepareSpeech>>
 
-export type SpeechSettings = { language: string; mode: Processing; unavailable?: boolean }
+export type SpeechSettings = { language: string; mode: Processing; source: Source; unavailable?: boolean }
+
+const disconnected = 'Audio sharing ended. Select the recording button to choose the audio again.'
 
 export function useSpeech(
   onFinal: (text: string) => void, onStop: () => void, settings: SpeechSettings, recordedMs: number, initialWarning: string,
+  audio: SharedAudio,
 ) {
   const [language, setLanguage] = useState(settings.language)
   const [mode, setMode] = useState(settings.mode)
+  const [source, setSource] = useState(settings.source)
   const [phase, setPhase] = useState<Phase>(settings.unavailable ? 'Recognition unavailable' : 'Ready')
   const [message, setMessage] = useState('')
+  const [problem, setProblem] = useState<CaptureProblem | null>(null)
   const [warning, setWarning] = useState(initialWarning)
   const [needsPack, setNeedsPack] = useState<Quality | null>(null)
   const [interim, setInterim] = useState('')
@@ -23,6 +30,9 @@ export function useSpeech(
   const heard = useRef(false)
   const failure = useRef<string | null>(null)
   const active = useRef<Run | null>(null)
+  const shared = useRef<Capture | null>(null)
+  // What to do once the current run has delivered its last words.
+  const next = useRef<(() => void) | null>(null)
   const stopping = useRef(false)
   const generation = useRef(0)
   const timeout = useRef<number | undefined>(undefined)
@@ -63,7 +73,8 @@ export function useSpeech(
     const run = active.current
     window.clearTimeout(timeout.current)
     timeout.current = window.setTimeout(() => {
-      if (stopping.current) warn('Recognition did not finish in time.')
+      run?.keepGuess()
+      if (stopping.current || failure.current === disconnected) warn('Recognition did not finish in time.')
       finish()
       run?.abort()
     }, 4000)
@@ -74,6 +85,9 @@ export function useSpeech(
     failure.current = null
     window.clearTimeout(timeout.current)
     active.current = null
+    // Sharing may go on, but nothing is heard until recording resumes.
+    if (shared.current) shared.current.track.enabled = false
+    shared.current = null
     freezeTimer()
     setInterim('')
     setBasic(false)
@@ -84,8 +98,32 @@ export function useSpeech(
     stopping.current = false
   }
 
+  // The page must see that recording stopped before anything else starts.
+  useEffect(() => {
+    if (phase !== 'Stopped') return
+    const then = next.current
+    next.current = null
+    then?.()
+  }, [phase])
+
+  // Up to Chrome 160, recognition doesn't notice that its audio has ended.
+  useEffect(() => {
+    if (audio.capture || !shared.current || !active.current || stopping.current) return
+    failure.current = disconnected
+    freezeTimer()
+    setPhase('Stopping')
+    limitWait()
+    active.current.stop()
+  }, [audio.capture])
+
+  // Words prove that sound arrives, however quiet it is.
+  function noteSound(text: string) {
+    if (shared.current && text.trim()) shared.current.heard = performance.now()
+  }
+
   function resetNotice() {
     setMessage('')
+    setProblem(null)
     setNeedsPack(null)
     setPhase('Ready')
   }
@@ -93,6 +131,7 @@ export function useSpeech(
   async function start(setup = false) {
     const id = ++generation.current
     const current = () => generation.current === id
+    const kept = source !== 'microphone' && audio.holds(source)
     resetNotice()
     heard.current = false
     setPhase(setup ? 'Installing' : 'Starting')
@@ -110,7 +149,9 @@ export function useSpeech(
           setWarning('')
           setPhase('Listening')
         },
-        ended: () => { if (current()) finish() },
+        ended() {
+          if (current()) finish(shared.current?.track.readyState === 'ended' && !stopping.current ? disconnected : undefined)
+        },
         error(message, code) {
           if (!current()) return
           failure.current = message
@@ -124,15 +165,53 @@ export function useSpeech(
           setPhase('Stopping')
           limitWait()
         },
-        final: text => { if (current()) onFinal(text) },
-        interim: text => { if (current()) setInterim(text) },
+        final(text) {
+          if (!current()) return
+          noteSound(text)
+          onFinal(text)
+        },
+        interim(text) {
+          if (!current()) return
+          noteSound(text)
+          setInterim(text)
+        },
       })
       if (!current()) return
+      if (source === 'microphone') {
+        active.current = run
+        setBasic(run.basic)
+        run.start()
+        return
+      }
+      if (!acceptsTrack()) {
+        throw new CaptureProblem('This browser can’t transcribe shared audio. Use current Chrome on macOS or Windows, or choose Microphone.', ['microphone'])
+      }
+      // The picker answers a click. It must not open because the shared window has closed meanwhile.
+      if (kept && !audio.holds(source)) throw new CaptureProblem(disconnected)
+      if (!kept) setPhase('Selecting audio')
+      const capture = await audio.share(source)
+      if (!current()) return
       active.current = run
+      shared.current = capture
+      capture.track.enabled = true
       setBasic(run.basic)
-      run.start()
+      setPhase('Starting')
+      try {
+        run.start(capture.track)
+      } catch {
+        audio.release()
+        throw new CaptureProblem('The shared audio could not be read. Check that the meeting is playing sound and choose it again.')
+      }
     } catch (err) {
       if (!current()) return
+      if (err instanceof CaptureProblem) {
+        active.current = null
+        shared.current = null
+        setBasic(false)
+        resetNotice()
+        setProblem(err)
+        return
+      }
       const denied = err instanceof DOMException && err.name === 'NotAllowedError'
       finish(denied ? 'Access denied. Check microphone and language permissions.' :
         err instanceof SpeechProblem ? err.message : 'Speech recognition could not start. Retry or type the transcript.')
@@ -152,11 +231,30 @@ export function useSpeech(
     try { run.stop() } catch { warn('Recognition stopped early.'); finish(); run.abort() }
   }
 
+  function chooseSource(to: Source) {
+    if (to !== source) audio.release()
+    setSource(to)
+    resetNotice()
+  }
+
+  // Cancels a start. Waits for the last words if a recording is running.
+  function afterStop(action: () => void) {
+    if (!active.current && phase !== 'Starting' && phase !== 'Installing') return action()
+    next.current = action
+    stop()
+  }
+
   return {
-    language, mode, phase, message, warning, interim, elapsed, recorded, needsPack, basic, start, stop,
+    language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, needsPack, basic, start, stop,
     dismissWarning: () => setWarning(''),
     chooseMode(next: Processing) { setMode(next); resetNotice() },
     chooseLanguage(next: string) { setLanguage(next); resetNotice() },
-    busy: ['Starting', 'Stopping', 'Installing'].includes(phase),
+    chooseSource: (to: Source) => afterStop(() => chooseSource(to)),
+    stopSharing: () => afterStop(audio.release),
+    shareAgain: () => afterStop(() => {
+      audio.release()
+      void start()
+    }),
+    busy: ['Selecting audio', 'Starting', 'Stopping', 'Installing'].includes(phase),
   }
 }

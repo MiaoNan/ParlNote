@@ -36,18 +36,36 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 5. **Move between questions.** Use **Previous page** and **Next page**. The recording toolbar always shows **New page**, which adds a blank question at the end. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
 6. **Export the handout.** Select **Export PDF**, then choose **Save as PDF** in the Chrome print dialog. The handout includes every question that has text, with its corrections and alternatives. If you are still recording, ParlNote stops the recording and waits for the last words before it opens the dialog. Use A4 paper and turn off browser headers and footers.
 
+## Transcribing an online lesson
+
+ParlNote can listen to a meeting instead of your microphone. Your student joins the meeting as usual and needs nothing else.
+
+| Audio source | What is transcribed |
+| --- | --- |
+| **Microphone** | Your microphone. This is the default. |
+| **Meeting Audio** | One application, such as Zoom, Teams or Tencent Meeting. |
+| **Browser Tab** | One tab. Use it for Google Meet and other meetings in the browser. |
+| **System Audio** | Everything the computer plays, including notifications and music. Use it when the others don’t work. |
+
+1. Make sure everyone in the meeting has agreed to transcription.
+2. Choose the source beside the recording button and select **Start recording**.
+3. In Chrome’s dialog, choose the meeting and turn on its audio. The bars beside the clock move when sound arrives.
+4. **Stop** ends the transcription but keeps the meeting shared, so **Resume** and the next question don’t ask again. **Stop sharing** ends that too.
+
+This needs current Chrome on macOS 15 or later, or on Windows 11. On a Mac, first allow Chrome under **System Settings**, **Privacy & Security**, **Screen & System Audio Recording**, and restart it. Real meetings on macOS and Windows have not been tested yet. [Transcribing a meeting](MEETING_AUDIO.md) lists the limits, troubleshooting steps and a test checklist.
+
 ## Speech recognition and privacy
 
-ParlNote uses the browser’s Web Speech API and does not store audio. Typed input works without speech recognition.
+ParlNote uses the browser’s Web Speech API and does not store audio. It never shows or stores the picture that Chrome shares along with a meeting’s sound. Typed input works without speech recognition.
 
 - **On-device only** is the default. It requires local recognition support for the selected French locale. If prompted, choose **Set up & start** to download the language pack. Some devices support only short phrases.
-- **Browser service** is optional. If you select it, the browser may send audio to its speech provider for processing.
+- **Browser service** is optional. If you select it, the browser may send audio to its speech provider for processing. This includes the audio of a shared meeting.
 
 ## Local sessions and recovery
 
 Select the session title to rename it. **New Session** saves the current lesson and opens a blank one. Use **New page** for another question in the same lesson. **History** lists sessions by last change. Open, rename or permanently delete a session there. Deletion requires confirmation. A session is **Completed** when every question is in **Preview**. **Edit** resumes work.
 
-ParlNote saves changes to IndexedDB about 700 ms after typing stops and periodically during continuous edits. It also requests a save on page changes, preview, export, session changes and when the tab is hidden. Wait for **Saved** before closing. A sudden shutdown can lose recent changes. Reopening the same site restores the active question, all answers, annotations, timers and display modes. The microphone stays off. Undo and redo start fresh when reopening a session. Recognition preferences are remembered separately.
+ParlNote saves changes to IndexedDB about 700 ms after typing stops and periodically during continuous edits. It also requests a save on page changes, preview, export, session changes and when the tab is hidden. Wait for **Saved** before closing. A sudden shutdown can lose recent changes. Reopening the same site restores the active question, all answers, annotations, timers and display modes. The microphone stays off and nothing is shared. Undo and redo start fresh when reopening a session. Recognition preferences are remembered separately.
 
 Sessions stay in the current browser profile and site origin (scheme, host and port). ParlNote does not upload session content or encrypt the local database. Clearing site data, private browsing or storage limits can remove or prevent saves. Keep a PDF of important work. PDF files cannot be reimported as editable sessions.
 
@@ -59,7 +77,7 @@ ParlNote uses React, TypeScript, and Vite. It runs entirely in the browser and r
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Run unit tests for French text comparison, edit history, session storage, and speech recognition. |
+| `npm test` | Run unit tests for French text comparison, edit history, session storage, audio sharing, and speech recognition. |
 | `npm run test:browser` | Run Playwright tests in desktop Chrome on port 5185 with simulated speech. Print samples go to `test-results/`. |
 | `npm run build` | Check TypeScript types and build the production frontend. |
 

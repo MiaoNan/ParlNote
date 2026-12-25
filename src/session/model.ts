@@ -1,8 +1,9 @@
 import { history, type DocumentText, type Edit, type History, type View } from '../transcript/transcript'
 import type { Processing } from '../speech/speech'
+import { sources, type Source } from '../audio/capture'
 
-export type Preferences = { language: string; mode: Processing }
-export const defaults: Preferences = { language: 'fr-FR', mode: 'local' }
+export type Preferences = { language: string; mode: Processing; source: Source }
+export const defaults: Preferences = { language: 'fr-FR', mode: 'local', source: 'microphone' }
 
 export type PersistedQuestion = {
   id: string
@@ -63,7 +64,11 @@ export type Summary = ReturnType<typeof summary>
 const locale = (v: unknown) => v === 'fr-FR' || v === 'fr-CA'
 export function preferences(value: unknown): Preferences {
   const p = value as Preferences | undefined
-  return { language: locale(p?.language) ? p.language : defaults.language, mode: p?.mode === 'browser' ? 'browser' : 'local' }
+  return {
+    language: locale(p?.language) ? p.language : defaults.language,
+    mode: p?.mode === 'browser' ? 'browser' : 'local',
+    source: sources.find(source => source === p?.source) ?? defaults.source,
+  }
 }
 
 const positive = (value: number) => Number.isFinite(value) && value >= 0

@@ -4,7 +4,7 @@
 
 ## 1. What a successful lesson looks like
 
-One person opens a local React app in desktop Chrome, speaks French into their own microphone and edits earlier phrases while new ones arrive. The teacher can fix a recognition error without attributing it to the learner, show exactly which words changed in a grammar correction, or offer a more natural expression. The finished handout works in color and grayscale. The same editing and export workflow is available with typed input alone.
+One person opens a local React app in desktop Chrome, speaks French into their own microphone, or shares the sound of an online lesson, and edits earlier phrases while new ones arrive. The teacher can fix a recognition error without attributing it to the learner, show exactly which words changed in a grammar correction, or offer a more natural expression. The finished handout works in color and grayscale. The same editing and export workflow is available with typed input alone.
 
 **Critical acceptance scenario.** While recording, change a word at the beginning of the document and select it. Receive an interim update and two final results. Both new phrases must appear exactly once at the end without changing the selection, focus or scroll position. Undoing the teacher edit must keep the two phrases. Stop listening, delete a word in the document and type another in its place. Revision marks appear immediately in Corrections. Type over a selection. The reformulation window shows just the selected words from the corrected transcript. Selecting text alone never opens it.
 
@@ -12,7 +12,7 @@ One person opens a local React app in desktop Chrome, speaks French into their o
 
 - One teacher, one active session per tab. Keep sessions locally in IndexedDB and detect conflicting edits across tabs. Run through a local Vite development server. Use English for the interface, project documentation, code and comments. Learning content is French.
 - No account, registration, invitations, role system, concurrent users, synchronization, backend, server database or cloud deployment.
-- No system audio, stored audio, AI corrections or suggestions, pronunciation scoring, analytics, question banks, payments or Word export. No paid API, API key or subscription.
+- No stored audio or video, speaker identification, AI corrections or suggestions, pronunciation scoring, analytics, question banks, payments or Word export. No paid API, API key or subscription.
 - The app needs no application server beyond serving its local files. Browser speech services can have separate network requirements. The processing choice below must be visible before listening.
 
 ## 3. Decisions for review
@@ -31,7 +31,7 @@ These are recommended defaults. The remainder of this document uses them to make
 | Area | Expected interaction |
 | --- | --- |
 | Top toolbar | ParlNote, French locale, **Previous page**, question number, **Next page**, undo, redo and **Export PDF**. Show the editable title, save status, **New Session** and **History**. |
-| Recording toolbar | One recording button at a time: **Stop** while starting or listening, otherwise **Resume** if the question has recorded time or **Start recording** if not. While stopping or installing a language pack, it is disabled and shows that state. Listening time and recognition mode. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
+| Recording toolbar | One recording button at a time: **Stop** while starting or listening, otherwise **Resume** if the question has recorded time or **Start recording** if not. While choosing audio to share, stopping or installing a language pack, it is disabled and shows that state. Listening time, audio source and recognition mode. With shared audio, show its level beside the time and one line below the toolbar that says what is shared. Put the short-phrase hint beside the recognition mode without shifting the editor. Default to French (France), `fr-FR`. Recheck availability before each start. |
 | Document | A single, directly editable text area. Keep recognition timestamps internal. Fixes and corrections never require an edit panel, a selection dialog or a separate save step. Only a reformulation opens a floating window. |
 | Live text | Show pending speech in a subdued, read-only footer. Append only final results, with natural spacing. Preserve manual line breaks. Follow the end only while the user is there. Offer **Jump to latest** when the teacher is reading above. |
 
@@ -49,7 +49,7 @@ Use a quiet light background, dark text, generous line spacing and subtle divide
 
 ### Session recovery
 
-Restore the active session, question, timers, preview state and recognition preferences before enabling editing. Leave the microphone off. Save finalized speech and structured edits without audio or interim guesses. **New Session** saves the previous session and starts a blank one. **History** shows the latest changes first and supports opening, renaming and confirmed deletion. A session is complete when every question is in preview. Keep editing and export available when storage fails. Offer retry and warn before discarding any local edits to resolve a revision conflict.
+Restore the active session, question, timers, preview state and recognition preferences before enabling editing. Leave the microphone off and share nothing. Save finalized speech and structured edits without audio or interim guesses. **New Session** saves the previous session and starts a blank one. **History** shows the latest changes first and supports opening, renaming and confirmed deletion. A session is complete when every question is in preview. Keep editing and export available when storage fails. Offer retry and warn before discarding any local edits to resolve a revision conflict.
 
 ### Reformulation window
 
@@ -77,14 +77,27 @@ Review always shows **Corrections**. After **Preview**, **Original** displays th
 
 ## 5. Speech, privacy and recovery
 
-- Detect both `SpeechRecognition` and `webkitSpeechRecognition`. Request microphone use only after user action. Use continuous recognition and interim results where supported. The app never records audio files, retains raw audio or captures system sound.
+- Detect both `SpeechRecognition` and `webkitSpeechRecognition`. Request microphone use only after user action. Use continuous recognition and interim results where supported. The app never records audio files or retains raw audio. It captures the sound of other applications only as described under [Shared audio](#shared-audio).
 - **On-device only** requires a supported `processLocally` setting and a positive local capability check for the selected locale. Use [language availability](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/available_static) with local processing required. Check dictation support where available. Set local processing before every start, including resume. If support is missing, blocked, uncertain or fails, keep the microphone off and offer retry or manual entry. Never switch to a remote service automatically.
 - For `downloadable`, offer explicit [language pack setup](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/install_static) and explain the possible download. For `downloading`, show progress status and allow rechecking. Recheck after setup. Start only when `available`. Handle `unavailable`, rejected setup and missing methods without losing content. Language pack availability on a specific machine requires runtime verification.
 - **Browser service** must say “Audio may be sent to the browser's speech service and may require internet access.” The browser chooses the processing location in this mode. Do not promise offline operation or provider retention behavior. See [MDN on recognition processing](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
 - Show starting, listening, stopping, stopped, interrupted and unavailable states as applicable. Accumulate listening time only while listening. Stop requests an orderly stop, accepts any final results from that run until it ends and clears remaining interim text. Stop during starting cancels the start. Resume starts a fresh run in the same session and retains earlier segments.
-- On permission denial, missing microphone, unsupported language or browser, network error, silence timeout or unexpected end, show a specific explanation and recovery action. Preserve finalized text and drafts. Prefer explicit resume after an interruption. Avoid restart loops and repeated permission prompts. No guarantee that the browser will finalize the last words before stopping. See [Web Speech API lifecycle](https://webaudio.github.io/web-speech-api/) and [recognition errors](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionErrorEvent/error).
-- Append each nonblank final result to the continuous transcript in arrival order. A final result may be a phrase or several sentences. Repeated phrases are valid. Replace or drop interim hypotheses as the [browser results](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionEvent/results) change. Never promote an interim guess just because recording ended.
+- On permission denial, missing microphone, unsupported language or browser, network error, silence timeout or unexpected end, show a specific explanation and recovery action. Preserve finalized text and drafts. Prefer explicit resume after an interruption. Only shared audio restarts by itself, as described below. Avoid restart loops and repeated permission prompts. No guarantee that the browser will finalize the last words before stopping. See [Web Speech API lifecycle](https://webaudio.github.io/web-speech-api/) and [recognition errors](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionErrorEvent/error).
+- Append each nonblank final result to the continuous transcript in arrival order. A final result may be a phrase or several sentences. Repeated phrases are valid. Replace or drop interim hypotheses as the [browser results](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionEvent/results) change. Never promote an interim guess just because recording ended, except with shared audio.
 - After an error, wait up to four seconds for the browser to end the run before another can start. If a stop fails or takes longer than four seconds, warn that the last phrase may be incomplete. Keep the warning with its question, even in preview, until the text is edited or listening starts again. If a page change caused the stop, also show it on the new page and name the question.
+
+### Shared audio
+
+- Offer **Microphone** (the default), **Meeting Audio**, **Browser Tab** and **System Audio**. Remember the choice as a preference. Changing it keeps the text, feedback, clocks and undo history. Only one source is active at a time.
+- Open the browser's picker only when the teacher selects a button that starts recording. Before that, ask them to make sure that everyone in the meeting has agreed. For **System Audio**, also say that every other sound is included.
+- Request the sound of one application for a meeting. Refuse the sound of the whole computer there, and offer **System Audio** as a separate choice. If the browser doesn't confirm what is shared, say so. Never change the source or the recognition mode for the teacher.
+- Pass the shared track to every start of recognition. Before the picker opens, check without starting recognition that the browser accepts a track. Otherwise it would open the microphone.
+- Restart recognition on the same track when silence or the service ends it. Give up after three failures in a row, with the reason. The microphone still waits for **Resume**.
+- Keep the last interim text when a run ends. On-device recognition never makes it final, and the end of each answer would be lost.
+- **Stop** keeps the audio shared but disabled, so that **Resume** and other questions need no new picker. Always show that it is still shared, with **Stop sharing** beside it. Changing the source, leaving the session and closing the page release every track.
+- When sharing ends in the browser, collect the last words, keep all content and wait for the teacher.
+- Show the level of the shared sound. Recognized words count as sound. If none arrives within about twelve seconds of the first recording, say so once and offer to share again or switch. Later silence is a student who is thinking. Offer the same whenever the browser mutes the track.
+- Never show, read or store the shared picture. Never play the shared sound.
 
 ## 6. Print handout
 

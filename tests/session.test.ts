@@ -27,7 +27,7 @@ describe('IndexedDB sessions', () => {
     const a = lesson(), b = lesson('B1')
     a.updatedAt = '2025-10-01T00:00:00.000Z'
     b.updatedAt = '2025-10-02T00:00:00.000Z'
-    await repo.save(a, { language: 'fr-CA', mode: 'browser' })
+    await repo.save(a, { language: 'fr-CA', mode: 'browser', source: 'meeting' })
     await repo.save(b)
     expect((await repo.list()).sessions.map(s => s.title)).toEqual([b.title, a.title])
     await repo.rename(a.id, 1, 'Voyage')

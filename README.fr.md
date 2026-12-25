@@ -36,18 +36,36 @@ Ouvrez dans Chrome l’adresse locale indiquée par Vite. Une fois les dépendan
 5. **Changer de question.** Utilisez **Previous page** et **Next page**. À la dernière question, **Next page** ouvre une page vierge. **New page** ajoute toujours une question à la fin.
 6. **Exporter la fiche de révision.** Cliquez sur **Export PDF**, puis choisissez « Enregistrer au format PDF » dans la boîte de dialogue d’impression de Chrome. La fiche réunit toutes les questions qui contiennent du texte, avec leurs corrections et leurs reformulations. Si un enregistrement est en cours, ParlNote l’arrête et attend les derniers mots avant d’ouvrir la boîte de dialogue. Pour une impression au format A4, désactivez les en-têtes et les pieds de page du navigateur.
 
+## Transcrire un cours en ligne
+
+ParlNote peut écouter une réunion au lieu de votre microphone. L’élève rejoint la réunion comme d’habitude et n’a rien à installer.
+
+| Source audio | Ce qui est transcrit |
+| --- | --- |
+| **Microphone** | Votre microphone. C’est la source par défaut. |
+| **Meeting Audio** | Une seule application, comme Zoom, Teams ou Tencent Meeting. |
+| **Browser Tab** | Un seul onglet, pour Google Meet et les autres réunions dans le navigateur. |
+| **System Audio** | Tout ce que l’ordinateur diffuse, y compris les notifications et la musique. À utiliser si les autres sources ne fonctionnent pas. |
+
+1. Assurez-vous que tous les participants acceptent la transcription.
+2. Choisissez la source à côté du bouton d’enregistrement, puis cliquez sur **Start recording**.
+3. Dans la boîte de dialogue de Chrome, choisissez la réunion et activez le partage de l’audio. Les barres à côté du chronomètre bougent dès qu’un son arrive.
+4. **Stop** arrête la transcription, mais la réunion reste partagée : **Resume** et la question suivante ne redemandent rien. **Stop sharing** met fin au partage.
+
+Il faut une version récente de Chrome sous macOS 15 ou ultérieur, ou sous Windows 11. Sur Mac, autorisez d’abord Chrome dans **Réglages Système**, **Confidentialité et sécurité**, à la rubrique consacrée à l’enregistrement de l’écran et de l’audio du système, puis redémarrez-le. Aucun essai n’a encore été fait avec de vraies réunions sous macOS et Windows. La page [Transcribing a meeting](MEETING_AUDIO.md) (en anglais) décrit les limites, les solutions aux problèmes courants et les essais à réaliser.
+
 ## Reconnaissance vocale et confidentialité
 
-ParlNote utilise l’API Web Speech du navigateur et ne conserve aucun enregistrement audio. La saisie au clavier reste disponible même si la reconnaissance vocale ne fonctionne pas sur votre appareil.
+ParlNote utilise l’API Web Speech du navigateur et ne conserve aucun enregistrement audio. L’image que Chrome partage avec le son d’une réunion n’est jamais affichée ni conservée. La saisie au clavier reste disponible même si la reconnaissance vocale ne fonctionne pas sur votre appareil.
 
 - **On-device only** est le mode par défaut. L’appareil doit prendre en charge la reconnaissance locale pour la variété de français choisie. Si l’application vous y invite, cliquez sur **Set up & start** pour télécharger le module linguistique. Certains appareils ne prennent en charge que les phrases courtes.
-- **Browser service** est facultatif. Si vous activez cette option, le navigateur peut transmettre le son à son fournisseur de services de reconnaissance vocale.
+- **Browser service** est facultatif. Si vous activez cette option, le navigateur peut transmettre le son à son fournisseur de services de reconnaissance vocale, y compris celui d’une réunion partagée.
 
 ## Sessions locales et reprise
 
 Cliquez sur le titre pour renommer la session. **New Session** enregistre la séance en cours et en ouvre une nouvelle. **History** classe les sessions par date de modification, de la plus récente à la plus ancienne. Vous pouvez les ouvrir, les renommer ou les supprimer après confirmation. Une session passe à **Completed** lorsque toutes ses questions sont en mode **Preview**. Cliquez sur **Edit** pour reprendre le travail.
 
-ParlNote enregistre les modifications dans IndexedDB environ 700 ms après la dernière frappe et à intervalles réguliers pendant une saisie continue. Une sauvegarde est aussi demandée lors des changements de page ou de session, de la prévisualisation, de l’exportation et du passage en arrière-plan. Attendez **Saved** avant de fermer l’onglet. Un arrêt brutal peut entraîner la perte des dernières modifications. À la réouverture, vous retrouvez la question active, les réponses, les annotations, les durées et les modes d’affichage. Le microphone reste éteint. Les piles d’annulation et de rétablissement sont réinitialisées. Les préférences vocales sont enregistrées séparément.
+ParlNote enregistre les modifications dans IndexedDB environ 700 ms après la dernière frappe et à intervalles réguliers pendant une saisie continue. Une sauvegarde est aussi demandée lors des changements de page ou de session, de la prévisualisation, de l’exportation et du passage en arrière-plan. Attendez **Saved** avant de fermer l’onglet. Un arrêt brutal peut entraîner la perte des dernières modifications. À la réouverture, vous retrouvez la question active, les réponses, les annotations, les durées et les modes d’affichage. Le microphone reste éteint et rien n’est partagé. Les piles d’annulation et de rétablissement sont réinitialisées. Les préférences vocales sont enregistrées séparément.
 
 Les sessions restent liées au profil du navigateur et à l’origine du site (protocole, hôte et port). ParlNote ne transmet pas le contenu des sessions et ne chiffre pas la base locale. L’effacement des données, la navigation privée et les limites de stockage peuvent empêcher ou supprimer les sauvegardes. Conservez les travaux importants au format PDF. Un PDF ne peut pas être réimporté comme session modifiable.
 
@@ -59,7 +77,7 @@ ParlNote utilise React, TypeScript et Vite. L’application fonctionne dans le n
 
 | Commande | Fonction |
 | --- | --- |
-| `npm test` | Exécute les tests unitaires de comparaison de textes en français, d’historique des modifications, de stockage des sessions et de reconnaissance vocale. |
+| `npm test` | Exécute les tests unitaires de comparaison de textes en français, d’historique des modifications, de stockage des sessions, de partage audio et de reconnaissance vocale. |
 | `npm run test:browser` | Lance un serveur local sur le port 5185 et exécute les tests Playwright dans Chrome avec des données vocales simulées. Les exemples d’impression sont enregistrés dans `test-results/`. |
 | `npm run build` | Vérifie les types TypeScript et génère la version de production. |
 

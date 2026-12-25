@@ -906,9 +906,10 @@ test('Set up & start stays after every failed setup until one succeeds', async (
       return true
     }
   })
-  await setup.click()
+  await setup.press('Enter')
   await expect(status(page)).toContainText('Listening')
   await expect(alert).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeFocused()
 })
 
 for (const leaves of [false, true]) {
