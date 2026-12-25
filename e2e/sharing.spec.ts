@@ -718,7 +718,7 @@ test('long live speech keeps the page in place and shows the newest words', asyn
   for (const width of [1366, 820, 390]) {
     await page.setViewportSize({ width, height: 850 })
     await say(page, 'Bien.', 'et')
-    const live = status(page).locator('[lang=fr]')
+    const live = status(page).locator('[lang=fr-FR]')
     await expect(live).toHaveText('et')
     const box = await text(page).boundingBox()
     await say(page, 'Bien.', 'et alors nous avons marché longtemps dans la ville '.repeat(8) + 'enfin')

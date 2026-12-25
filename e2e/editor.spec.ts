@@ -901,6 +901,8 @@ test('Start recording retries automatic setup after a failure', async ({ page },
       return true
     }
   })
+  // The recording button ignores a second key press within half a second.
+  await page.waitForTimeout(550)
   await setup.press('Enter')
   await expect(status(page)).toContainText('Listening')
   await expect(alert).toHaveCount(0)
@@ -1830,7 +1832,7 @@ test('typing over a selection opens a window, and saving it is one undo step', a
   await page.keyboard.type('adoré')
   await expect(box).toBeFocused()
   await expect(box).toHaveValue("adoré")
-  await expect(box).toHaveAttribute('lang', 'fr')
+  expect(await box.evaluate(el => el.matches(':lang(fr-FR)'))).toBe(true)
   await expect(review).toHaveText(wording!)
   const highlighted = () => page.evaluate(() => [...CSS.highlights.get('reformulating') ?? []].map(String))
   expect(await highlighted()).toEqual(['beaucoup aimé'])
@@ -2764,7 +2766,7 @@ test('a notice about removed feedback leaves long live speech a full line', asyn
   const footer = page.locator('footer')
   await expect(footer).toContainText('Undo to restore.')
   await record(page).click()
-  const live = status(page).locator('[lang=fr]')
+  const live = status(page).locator('[lang=fr-FR]')
   await expect(live).toHaveText('…')
   const { height } = (await footer.boundingBox())!
   for (const [width, words] of [1366, 390].flatMap(width => [20, 23, 26, 29, 32, 35].map(words => [width, words]))) {
