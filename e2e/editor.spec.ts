@@ -2226,6 +2226,8 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
   await page.screenshot({ path: info.outputPath('mobile-window.png') })
   await review.evaluate(el => { el.scrollTop = 60 })
   await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
+  // At rest nothing shifts it by a part of a pixel, which would blur it.
+  await expect(dialog).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
   await page.keyboard.press('Escape')
   await review.evaluate(el => { el.scrollTop = 0 })
   await select(review, 'numéro 15')
@@ -2795,4 +2797,62 @@ test('a note uses the room beside the French before it takes a second line', asy
   const note = page.locator('.notes .alternative')
   await expect(note).toBeVisible()
   expect((await note.boundingBox())!.height).toBeLessThan(30)
+})
+
+for (const [width, height] of [[900, 700], [911, 433]]) {
+  test(`the notes and the window follow the text without waiting for a script at ${width} × ${height}`, async ({ page }) => {
+    // The browser scrolls by itself and tells the page later. Here it never does.
+    await page.addInitScript(() => {
+      for (const name of ['scroll', 'scrollend']) window.addEventListener(name, event => event.stopImmediatePropagation(), true)
+    })
+    await page.setViewportSize({ width, height })
+    const review = await reviewed(page, Array.from({ length: 70 }, (_, i) => 'Voici la phrase numéro ' + (i + 1) + '.').join(' '))
+    await reformulate(review, 'numéro 30', 'trente')
+    // A field that is transparent or has a shadow inside is not moved together with its notes.
+    await review.focus()
+    await expect(review).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(review).toHaveCSS('box-shadow', 'none')
+    await review.evaluate(el => { el.scrollTop = 0 })
+    await page.locator('.notes .alternative').evaluate((el: HTMLElement) => el.click())
+    await expect(windowOf(page).dialog).toBeVisible()
+    const follow = (placed: boolean) => review.evaluate(async (el, placed) => {
+      const tops = []
+      for (let top = 0; top < el.scrollHeight - el.clientHeight; top += 25) {
+        el.scrollTop = top
+        if (placed) window.dispatchEvent(new Event('resize'))
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const [phrase, note, box] = ['.rewrite-source', '.notes .alternative', '.reformulation']
+          .map(selector => document.querySelector(selector)!.getBoundingClientRect())
+        tops.push({ top, note: Math.round(note.top - phrase.bottom), window: box.top })
+      }
+      return tops
+    }, placed)
+    const moving = await follow(false), placed = await follow(true)
+    expect(moving.length).toBeGreaterThan(15)
+    expect(new Set(moving.map(({ window }) => Math.round(window))).size).toBeGreaterThan(5)
+    for (const [i, { top, note, window }] of moving.entries()) {
+      expect(note, `the note at ${top}`).toBe(2)
+      expect(window, `the window at ${top}`).toBeCloseTo(placed[i].window, 0)
+    }
+  })
+}
+
+test('a note stays under its phrase while an accent adds a line to the text', async ({ page, context }) => {
+  await page.setViewportSize({ width: 900, height: 700 })
+  const review = await reviewed(page, Array.from({ length: 70 }, (_, i) => 'Voici la phrase numéro ' + (i + 1) + '.').join(' '))
+  await reformulate(review, 'numéro 65', 'soixante-cinq')
+  await select(review, 'numéro 70.')
+  await page.keyboard.press('ArrowRight')
+  const measure = () => review.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const phrase = el.querySelector('.rewrite-source')!.getBoundingClientRect()
+    const note = document.querySelector('.notes .alternative')!.getBoundingClientRect()
+    return { gap: Math.round(note.top - phrase.bottom), length: el.scrollHeight }
+  })
+  const before = await measure()
+  const keys = await context.newCDPSession(page), text = ' é'.repeat(40)
+  await keys.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  const during = await measure()
+  expect(during.length).toBeGreaterThan(before.length)
+  expect(during.gap).toBe(before.gap)
 })

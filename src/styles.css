@@ -119,14 +119,18 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2
   line-height: 1.85; overflow: auto; scroll-padding: 20px; overscroll-behavior: contain;
   resize: none; overflow-anchor: none; tab-size: 4;
 }
-textarea.manuscript:focus { outline: none; box-shadow: inset 2px 0 var(--accent); }
+/* The bar marks the focus. As a shadow of the field, it would keep Chrome from moving the text as one layer. */
+.manuscript:focus { outline: none; }
+.writing:has(> .manuscript:focus)::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--accent); }
 .manuscript::placeholder { color: var(--muted); opacity: 1; }
 .jump { position: absolute; bottom: 12px; right: max(var(--inset), 24px); color: var(--accent); }
 .review[contenteditable="plaintext-only"] { cursor: text; }
-.review:focus { outline: none; box-shadow: inset 2px 0 var(--accent); }
 .review [data-static] { user-select: none; cursor: default; }
 .review del + ins { margin-left: .23em; }
 .annotated { overflow: clip; }
+/* Chrome moves a field with a solid background as one layer, in step with the notes.
+   They don't follow the bounce at the end of a scroll, so there is none. */
+.review { background: white; overscroll-behavior: none; }
 .rewrite-source {
   background: #e4f5ed; border-radius: 4px;
   box-shadow: inset 0 -2px #67b797;
@@ -266,6 +270,7 @@ footer:has(.removal:not(:empty)) .live span[lang] { flex-direction: row; justify
 @media (forced-colors: active) {
   .switch button[aria-pressed=true] { border: 1px solid; }
   .primary:is(:disabled, [aria-disabled=true]) { color: GrayText; }
+  .writing::before { display: none; }
   .writing .manuscript:focus, .reformulation textarea:focus { outline: 2px solid; outline-offset: -2px; }
 }
 
