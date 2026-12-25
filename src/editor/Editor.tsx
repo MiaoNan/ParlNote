@@ -308,8 +308,8 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
   </div>
 }
 
-export function Review({ doc, view, finished, update, begin, reformulate }: {
-  doc: DocumentText; view: View; finished: boolean
+export function Review({ doc, view, previewing, update, begin, reformulate }: {
+  doc: DocumentText; view: View; previewing: boolean
   update: (text: string, caret: number) => void
   // The first key of an alternative. Reading one is not an edit.
   begin: () => void
@@ -326,7 +326,7 @@ export function Review({ doc, view, finished, update, begin, reformulate }: {
   const discarded = useRef(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [pressed, setPressed] = useState(false)
-  const locked = finished || view === 'Original'
+  const locked = previewing || view === 'Original'
 
   useLayoutEffect(() => {
     const el = field.current!

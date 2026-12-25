@@ -1,0 +1,70 @@
+# ParlNote
+
+[English](README.md) · [简体中文](README.zh-CN.md) · **Français**
+
+ParlNote est une application web dédiée à la pratique du français oral. Elle transcrit en temps réel les réponses des élèves. L’enseignant peut vérifier la transcription au fil de l’échange, puis corriger les erreurs de langue et proposer d’autres formulations. Il peut ensuite réunir les réponses et ses annotations dans une fiche de révision au format PDF.
+
+![ParlNote affiche les corrections grammaticales dans la transcription et une proposition de reformulation sous la phrase d’origine](image.png)
+
+## Trois façons d’annoter une réponse
+
+ParlNote distingue les erreurs de transcription des erreurs de langue. Les trois types de modification se font à partir de la transcription elle-même.
+
+| Modification | Quand l’utiliser | Exemple |
+| --- | --- | --- |
+| **Fix transcript** · Rectifier la transcription | La reconnaissance vocale a mal interprété un mot. Vous pouvez le rectifier sans attribuer l’erreur à l’élève. | L’élève a dit *Lyon*, mais la transcription indique *Lille*. Remplacez *Lille* par *Lyon*. |
+| **Correct** · Corriger | L’élève a fait une erreur de grammaire ou de vocabulaire. Les mots supprimés apparaissent en rouge et sont barrés. Les ajouts apparaissent en vert. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
+| **Reformulation** · Reformuler | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît sous la phrase et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
+
+## Lancer l’application en local
+
+Utilisez Node.js 22 ou 24, npm et la version de Chrome pour ordinateur. Exécutez les commandes suivantes à la racine du projet.
+
+```sh
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+Ouvrez dans Chrome l’adresse locale indiquée par Vite. Une fois les dépendances installées, seule la deuxième commande est nécessaire. Sur une page vierge, cliquez sur **Try example** pour explorer la transcription annotée ci-dessus sans utiliser de microphone.
+
+## Utiliser ParlNote en cours
+
+1. **Recueillir une réponse.** Choisissez **French (France)** ou **French (Canada)**, puis cliquez sur **Start recording**. Vous pouvez aussi saisir la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte. Vous pouvez modifier les passages précédents pendant l’enregistrement.
+2. **Corriger le texte.** Cliquez sur **Stop** après la dictée. Après une saisie au clavier ou une interruption, passez de **Fix transcript** à **Correct**. Modifiez directement le texte. Pour corriger des mots sélectionnés, effacez-les avant de taper. Les mots barrés en rouge sont protégés. Cliquez sur **Resume** pour reprendre la dictée.
+3. **Proposer une reformulation.** Sélectionnez un passage et commencez à taper. La fenêtre affiche la sélection et votre proposition. Appuyez sur Entrée ou cliquez sur **Done** pour enregistrer, ou sur Échap pour annuler. Le passage reste surligné. Cliquez sur la proposition en vert pour la modifier ou effacez son contenu pour la supprimer.
+4. **Relire les annotations.** Cliquez sur **Preview** et passez de **Original** à **Corrections** pour comparer les deux versions. Cliquez sur **Edit** pour reprendre la correction. Si vous modifiez un passage annoté avec **Fix transcript**, les annotations concernées disparaissent. **Undo** permet de les rétablir.
+5. **Changer de question.** Utilisez **Previous page** et **Next page**. À la dernière question, **Next page** ouvre une page vierge. **New page** ajoute toujours une question à la fin.
+6. **Exporter la fiche de révision.** Cliquez sur **Export PDF**, puis choisissez « Enregistrer au format PDF » dans la boîte de dialogue d’impression de Chrome. La fiche réunit toutes les questions qui contiennent du texte, avec leurs corrections et leurs reformulations. Si un enregistrement est en cours, ParlNote l’arrête et attend les derniers mots avant d’ouvrir la boîte de dialogue. Pour une impression au format A4, désactivez les en-têtes et les pieds de page du navigateur.
+
+## Reconnaissance vocale et confidentialité
+
+ParlNote utilise l’API Web Speech du navigateur et ne conserve aucun enregistrement audio. La saisie au clavier reste disponible même si la reconnaissance vocale ne fonctionne pas sur votre appareil.
+
+- **On-device only** est le mode par défaut. L’appareil doit prendre en charge la reconnaissance locale pour la variété de français choisie. Si l’application vous y invite, cliquez sur **Set up & start** pour télécharger le module linguistique. Certains appareils ne prennent en charge que les phrases courtes.
+- **Browser service** est facultatif. Si vous activez cette option, le navigateur peut transmettre le son à son fournisseur de services de reconnaissance vocale.
+
+## Sessions locales et reprise
+
+Cliquez sur le titre pour renommer la session. **New Session** enregistre la séance en cours et en ouvre une nouvelle. **History** classe les sessions par date de modification, de la plus récente à la plus ancienne. Vous pouvez les ouvrir, les renommer ou les supprimer après confirmation. Une session passe à **Completed** lorsque toutes ses questions sont en mode **Preview**. Cliquez sur **Edit** pour reprendre le travail.
+
+ParlNote enregistre les modifications dans IndexedDB environ 700 ms après la dernière frappe et à intervalles réguliers pendant une saisie continue. Une sauvegarde est aussi demandée lors des changements de page ou de session, de la prévisualisation, de l’exportation et du passage en arrière-plan. Attendez **Saved** avant de fermer l’onglet. Un arrêt brutal peut entraîner la perte des dernières modifications. À la réouverture, vous retrouvez la question active, les réponses, les annotations, les durées et les modes d’affichage. Le microphone reste éteint. Les piles d’annulation et de rétablissement sont réinitialisées. Les préférences vocales sont enregistrées séparément.
+
+Les sessions restent liées au profil du navigateur et à l’origine du site (protocole, hôte et port). ParlNote ne transmet pas le contenu des sessions et ne chiffre pas la base locale. L’effacement des données, la navigation privée et les limites de stockage peuvent empêcher ou supprimer les sauvegardes. Conservez les travaux importants au format PDF. Un PDF ne peut pas être réimporté comme session modifiable.
+
+Si le stockage est indisponible, continuez dans cet onglet. Rétablissez les autorisations ou libérez de l’espace, puis cliquez sur **Retry**. En cas de conflit avec un autre onglet, exportez vos modifications avant de confirmer **Reload latest**. Le rechargement abandonne les modifications non enregistrées de cet onglet. Les versions ne sont pas fusionnées automatiquement.
+
+## Développement et tests
+
+ParlNote utilise React, TypeScript et Vite. L’application fonctionne dans le navigateur, sans serveur applicatif.
+
+| Commande | Fonction |
+| --- | --- |
+| `npm test` | Exécute les tests unitaires de comparaison de textes en français, d’historique des modifications, de stockage des sessions et de reconnaissance vocale. |
+| `npm run test:browser` | Lance un serveur local sur le port 5185 et exécute les tests Playwright dans Chrome avec des données vocales simulées. Les exemples d’impression sont enregistrés dans `test-results/`. |
+| `npm run build` | Vérifie les types TypeScript et génère la version de production. |
+
+GitHub Actions exécute ces trois commandes sur `main` et sur chaque pull request.
+
+Pour tester le microphone, prononcez deux phrases courtes. Modifiez la première pendant que vous en dictez une troisième. Vérifiez que la modification et la nouvelle phrase figurent toutes deux dans la transcription.
+
+La [feuille de route](ROADMAP.md) décrit la conception de l’application et les vérifications prévues.

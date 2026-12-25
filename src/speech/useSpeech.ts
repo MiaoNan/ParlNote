@@ -33,12 +33,15 @@ export function useSpeech(
     active.current?.abort()
   }, [])
 
+  function recorded() {
+    return total.current + (since.current === null ? 0 : performance.now() - since.current)
+  }
+
   useEffect(() => {
     if (phase !== 'Listening') return
     const timer = window.setInterval(() => {
       if (since.current !== null) {
-        const ms = total.current + performance.now() - since.current
-        setElapsed(Math.floor(ms / 1000) * 1000)
+        setElapsed(Math.floor(recorded() / 1000) * 1000)
       }
     }, 250)
     return () => window.clearInterval(timer)
@@ -150,7 +153,7 @@ export function useSpeech(
   }
 
   return {
-    language, mode, phase, message, warning, interim, elapsed, needsPack, basic, start, stop,
+    language, mode, phase, message, warning, interim, elapsed, recorded, needsPack, basic, start, stop,
     dismissWarning: () => setWarning(''),
     chooseMode(next: Processing) { setMode(next); resetNotice() },
     chooseLanguage(next: string) { setLanguage(next); resetNotice() },

@@ -1,54 +1,40 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { AudioLines, BookOpenText, Check, ChevronLeft, ChevronRight, Download, FilePlus, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { AudioLines, BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FilePlus, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Review, TranscriptField } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
 import { Export } from './export/Export'
-import { history, removalNotice, transcript, type History, type View } from './transcript/transcript'
-import { useSpeech, type SpeechSettings } from './speech/useSpeech'
-
-type Question = {
-  history: History
-  view: View
-  review: boolean
-  finished: boolean
-  example: boolean
-  duration: number
-  recorded: number
-  warning: string
-}
-
-function blankQuestion(): Question {
-  return {
-    history: history(), view: 'Corrections', review: false,
-    finished: false, example: false, duration: 0, recorded: 0,
-    warning: '',
-  }
-}
+import { removalNotice, transcript } from './transcript/transcript'
+import { useSpeech } from './speech/useSpeech'
+import { SessionRepository, type Start } from './storage/sessionRepository'
+import { useSession, type Session, type SessionAction } from './session/useSession'
+import { SessionBar } from './session/SessionBar'
 
 export default function App() {
-  const [questions, setQuestions] = useState(() => [blankQuestion()])
-  const [index, setIndex] = useState(0)
-  const [settings, setSettings] = useState<SpeechSettings>({ language: 'fr-FR', mode: 'local' })
-  const [missed, setMissed] = useState('')
-
-  function move(step: number, snapshot: Question, preferences: SpeechSettings, warning: string) {
-    const next = questions.slice()
-    next[index] = snapshot
-    if (index + step === next.length) next.push(blankQuestion())
-    setQuestions(next)
-    setIndex(index + step)
-    setSettings(preferences)
-    setMissed(warning)
-  }
-
-  return <Workspace key={index} questions={questions} index={index} settings={settings} missed={missed} move={move} />
+  const [repository] = useState(() => new SessionRepository())
+  const [start, setStart] = useState<Start & { key: string }>()
+  const replace = (next: Start) => setStart({ ...next, key: crypto.randomUUID() })
+  useEffect(() => {
+    let mounted = true
+    void repository.start().then(result => { if (mounted) replace(result) })
+    return () => { mounted = false }
+  }, [repository])
+  // No editable workspace or autosave exists until recovery has finished.
+  if (!start) return <div className="frame py-6">Opening ParlNote…</div>
+  return <Lesson key={start.key} initial={start} repository={repository} replace={replace} />
 }
 
-function Workspace({ questions, index, settings, missed, move }: {
-  questions: Question[]; index: number; settings: SpeechSettings; missed: string
-  move: (step: number, snapshot: Question, preferences: SpeechSettings, warning: string) => void
+function Lesson({ initial, repository, replace }: {
+  initial: Start; repository: SessionRepository; replace: (next: Start) => void
 }) {
+  const session = useSession(repository, initial, replace)
+  return <Workspace key={session.index} session={session} />
+}
+
+type Departure = 'preview' | 'print' | 'new' | -1 | 1 | SessionAction
+
+function Workspace({ session }: { session: Session }) {
+  const { questions, index, settings, missed, move, writer, title } = session
   const initial = questions[index]
   const [current, dispatch] = useReducer(transcript, initial.history)
   const { doc, past, future } = current
@@ -56,18 +42,18 @@ function Workspace({ questions, index, settings, missed, move }: {
   const [view, setView] = useState(initial.view)
   const [review, setReview] = useState(initial.review)
   const [example, setExample] = useState(initial.example)
-  const [finished, setFinished] = useState(initial.finished)
+  const [previewing, setPreviewing] = useState(initial.previewing)
   // A question with no duration was never started.
-  const origin = useRef<number | null>(initial.duration && !initial.finished ? performance.now() : null)
+  const origin = useRef<number | null>(initial.duration && !initial.previewing ? performance.now() : null)
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
-  const transition = useRef<'finish' | 'print' | 'new' | -1 | 1 | null>(null)
+  const transition = useRef<Departure | null>(null)
   const shown = useRef('')
   // The text field is open for dictation, not because the teacher chose Fix transcript.
   const dictated = useRef(false)
   const hasText = !!doc.text.trim()
   const canPrint = hasText || questions.some((q, i) => i !== index && q.history.doc.text.trim())
-  const reviewing = (review || finished) && hasText
+  const reviewing = (review || previewing) && hasText
   const notice = removalNotice(current)
 
   function elapsed() {
@@ -95,29 +81,80 @@ function Workspace({ questions, index, settings, missed, move }: {
   const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
 
+  function snapshot(leaving = false) {
+    return {
+      id: initial.id, history: current, view, previewing, example,
+      review: review || (hasText && leaving && dictated.current),
+      duration: elapsed(), recorded: mic.recorded(), warning: mic.warning,
+    }
+  }
+
+  // The question in the array is the one we arrived with. Always overlay
+  // the live reducer's document, even when the teacher never changes pages.
+  function stage(leaving = false, immediate = false) {
+    const next = questions.slice()
+    next[index] = snapshot(leaving)
+    writer.stage(next, index, title, mic, immediate)
+  }
+
+  // During silence, checkpoint the timer without saving on every tick.
+  const clock = listening ? Math.floor(mic.elapsed / 5000) : mic.elapsed
+  const lastPreview = useRef(previewing)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    if (mounted.current) stage(false, previewing && !lastPreview.current)
+    lastPreview.current = previewing
+  }, [doc, review, previewing, view, example, title, mic.language, mic.mode, mic.warning, clock, listening])
+
+  const flush = useEffectEvent(() => {
+    if (listening) stage()
+    void writer.flush()
+  })
+  useLayoutEffect(() => {
+    mounted.current = true
+    const hidden = () => { if (document.hidden) flush() }
+    const commitDraft = () => {
+      window.dispatchEvent(new Event('savedraft'))
+      flush()
+    }
+    document.addEventListener('visibilitychange', hidden)
+    window.addEventListener('pagehide', commitDraft)
+    window.addEventListener('beforeprint', commitDraft)
+    return () => {
+      mounted.current = false
+      document.removeEventListener('visibilitychange', hidden)
+      window.removeEventListener('pagehide', commitDraft)
+      window.removeEventListener('beforeprint', commitDraft)
+    }
+  }, [writer])
+
   function beginReview() {
     dispatch({ type: 'dismiss' })
     setReview(true)
     setView('Corrections')
   }
 
-  function leave(action: 'finish' | 'print' | 'new' | -1 | 1) {
+  function leave(action: Departure) {
     if (recording || (interrupted && action !== 'print')) {
       // Wait for any final result from stop() before snapshotting this question.
       // After an interruption there is none, but stop() clears it and opens review.
       transition.current = action
       shown.current = mic.warning
       mic.stop()
+    } else if (typeof action === 'object') {
+      if (transition.current && dictated.current && hasText) stage(true)
+      void session.change(action)
     } else if (action === 'print') {
+      void writer.flush()
       // Export's flushSync renders nothing if the dialog opens from inside an effect.
       if (canPrint) window.setTimeout(() => window.print())
-    } else if (action === 'finish') {
+    } else if (action === 'preview') {
       if (!hasText) return
       duration.current = elapsed()
       origin.current = null
       dispatch({ type: 'dismiss' })
-      setFinished(true)
-      // Finishing a dictation ends it, so Edit opens review as Stop does.
+      setPreviewing(true)
+      // Preview stops dictation, so Edit opens review as Stop does.
       if (dictated.current) setReview(true)
       setView('Corrections')
     } else {
@@ -125,10 +162,7 @@ function Workspace({ questions, index, settings, missed, move }: {
       const warning = transition.current !== null && mic.warning !== shown.current ? `Question ${index + 1}: ${mic.warning}` : ''
       // A new page goes after the last question, however many follow this one.
       move(action === 'new' ? questions.length - index : action, {
-        history: transcript(current, { type: 'dismiss' }), view, finished, example,
-        review: review || (hasText && dictated.current),
-        duration: elapsed(), recorded: mic.elapsed,
-        warning: mic.warning,
+        ...snapshot(true), history: transcript(current, { type: 'dismiss' }),
       }, { language: mic.language, mode: mic.mode, unavailable: mic.phase === 'Recognition unavailable' }, warning)
     }
   }
@@ -181,7 +215,7 @@ function Workspace({ questions, index, settings, missed, move }: {
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (finished || event.isComposing) return
+      if (previewing || session.busy || event.isComposing || (event.target instanceof Element && event.target.closest('.session-bar'))) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
@@ -189,16 +223,16 @@ function Workspace({ questions, index, settings, missed, move }: {
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [finished])
+  }, [previewing, session.busy])
 
   return <>
-    <div className="app">
+    <div className="app" inert={session.busy}>
       <header className="topbar">
         <div className="frame">
           <div className="flex items-center gap-5">
             <h1><img src="/mark.svg" alt="" width="36" height="36" />ParlNote</h1>
             <span className="rule" />
-            <Language mic={mic} locked={finished} />
+            <Language mic={mic} locked={previewing} />
           </div>
           <nav className="pages" aria-label="Questions">
             <button disabled={!index || mic.busy} onClick={() => leave(-1)} aria-label="Previous page" title="Previous page">
@@ -211,30 +245,31 @@ function Workspace({ questions, index, settings, missed, move }: {
             </button>
           </nav>
           <div className="flex items-center gap-1">
-            <button className="icon-btn" disabled={!past.length || finished} aria-label="Undo" title="Undo (Ctrl/⌘ Z)" onClick={() => dispatch({ type: 'undo' })}><Undo2 size={19} /></button>
-            <button className="icon-btn" disabled={!future.length || finished} aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" onClick={() => dispatch({ type: 'redo' })}><Redo2 size={19} /></button>
+            <button className="icon-btn" disabled={!past.length || previewing} aria-label="Undo" title="Undo (Ctrl/⌘ Z)" onClick={() => dispatch({ type: 'undo' })}><Undo2 size={19} /></button>
+            <button className="icon-btn" disabled={!future.length || previewing} aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" onClick={() => dispatch({ type: 'redo' })}><Redo2 size={19} /></button>
             <span className="rule mx-3" />
             <button className="secondary" disabled={mic.busy || !canPrint} title="Choose Save as PDF in the print dialog"
               onClick={() => leave('print')}><Download size={16} />Export PDF</button>
           </div>
         </div>
       </header>
+      <SessionBar session={session} busy={mic.busy} request={leave} />
       <main className="frame">
-        <Recorder mic={mic} locked={finished}>
-          {finished && <button className="secondary" disabled={mic.busy} onClick={() => leave('new')}>
+        <Recorder mic={mic} locked={previewing}>
+          <button className="secondary new-page" disabled={mic.busy} onClick={() => leave('new')}>
             <FilePlus size={16} />New page
-          </button>}
+          </button>
         </Recorder>
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" aria-label="French transcript">
           <div className="sheet-heading">
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
-              {example && !finished && <button className="example" aria-label="Clear example"
+              {example && !previewing && <button className="example" aria-label="Clear example"
                 onClick={() => dispatch({ type: 'clear' })}>Example <X size={13} /></button>}
             </div>
             <div className="sheet-actions">
-              {!finished && (reviewing || (hasText && !recording) ? <div className="switch" role="group" aria-label="Editing mode">
+              {!previewing && (reviewing || (hasText && !recording) ? <div className="switch" role="group" aria-label="Editing mode">
                 <button aria-pressed={!reviewing} onClick={() => {
                   dictated.current = false
                   setReview(false)
@@ -247,24 +282,24 @@ function Workspace({ questions, index, settings, missed, move }: {
                     setExample(true)
                     beginReview()
                   }}><BookOpenText size={17} />Try example</button>)}
-              {finished ? <>
+              {previewing ? <>
                 <div className="switch" role="group" aria-label="Transcript view">
                   {(['Original', 'Corrections'] as const).map(name =>
                     <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
                 </div>
-                <button className="secondary finish" onClick={() => {
+                <button className="secondary preview-toggle" onClick={() => {
                   if (duration.current) origin.current = performance.now()
-                  setFinished(false)
+                  setPreviewing(false)
                   setView('Corrections')
                 }}><PencilLine size={15} />Edit</button>
               </>
-                : hasText && <button className="primary finish" disabled={mic.busy} onClick={() => leave('finish')}>
-                    <Check size={16} />Finish
+                : hasText && <button className="primary preview-toggle" disabled={mic.busy} onClick={() => leave('preview')}>
+                    <Eye size={16} />Preview
                   </button>}
             </div>
           </div>
           {reviewing
-            ? <Review doc={doc} view={view} finished={finished}
+            ? <Review doc={doc} view={view} previewing={previewing}
                 update={(text, caret) => {
                   origin.current ??= performance.now()
                   dispatch({ type: 'teach', text, caret })
@@ -275,10 +310,10 @@ function Workspace({ questions, index, settings, missed, move }: {
           <footer>
             <div className="live" role="status">
               {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
-                : <><span className="dot" />{finished ? 'Finished' : reviewing && !mic.busy ? 'Review' : mic.phase}</>}
+                : <><span className="dot" />{previewing ? 'Preview' : reviewing && !mic.busy ? 'Review' : mic.phase}</>}
             </div>
             {!notice && (!listening || !mic.interim) && <span className="hint">
-              {finished ? 'Read-only. Choose Edit to make changes.'
+              {previewing ? 'Read-only. Choose Edit to make changes.'
                 : reviewing ? 'Edit in place to correct. Select text and type to reformulate.'
                 : doc.edits.length ? 'Changing marked text clears the affected edit. Undo restores it.'
                 : recording ? 'Edits fix the transcript. Stop to review.'

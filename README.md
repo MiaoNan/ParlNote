@@ -32,8 +32,8 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 1. **Capture an answer.** Choose **French (France)** or **French (Canada)** and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening.
 2. **Review the wording.** Select **Stop** after dictation, or switch from **Fix transcript** to **Correct** after typing or an interruption. **Correct** is active by default in review. Edit the current wording directly. To correct selected words, delete them before you type. Red strikethroughs are protected. Select **Resume** to record more.
 3. **Suggest an alternative.** Select *beaucoup aimé* and type *adoré*. The window shows only your selection and your proposed wording. Press Enter or **Done** to save, or Esc to cancel. The original words stay highlighted. Click the green suggestion to revise it, or clear it to remove it. The up and down arrows move between lines of the transcript.
-4. **Compare and finish.** Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Finish** to make the question read-only, then switch between **Original** and **Corrections** to review the feedback. **Edit** reopens the question, and **New page** starts a blank question.
-5. **Move between questions.** Use **Previous page** and **Next page**. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
+4. **Preview feedback.** Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Preview** to make the question read-only, then switch between **Original** and **Corrections** to review the feedback. **Edit** returns to editing.
+5. **Move between questions.** Use **Previous page** and **Next page**. The recording toolbar always shows **New page**, which adds a blank question at the end. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
 6. **Export the handout.** Select **Export PDF**, then choose **Save as PDF** in the Chrome print dialog. The handout includes every question that has text, with its corrections and alternatives. If you are still recording, ParlNote stops the recording and waits for the last words before it opens the dialog. Use A4 paper and turn off browser headers and footers.
 
 ## Speech recognition and privacy
@@ -43,7 +43,15 @@ ParlNote uses the browser’s Web Speech API and does not store audio. Typed inp
 - **On-device only** is the default. It requires local recognition support for the selected French locale. If prompted, choose **Set up & start** to download the language pack. Some devices support only short phrases.
 - **Browser service** is optional. If you select it, the browser may send audio to its speech provider for processing.
 
-**Export before reloading or closing the tab.** ParlNote keeps all questions and edits in memory for the current tab only.
+## Local sessions and recovery
+
+Select the session title to rename it. **New Session** saves the current lesson and opens a blank one. Use **New page** for another question in the same lesson. **History** lists sessions by last change. Open, rename or permanently delete a session there. Deletion requires confirmation. A session is **Completed** when every question is in **Preview**. **Edit** resumes work.
+
+ParlNote saves changes to IndexedDB about 700 ms after typing stops and periodically during continuous edits. It also requests a save on page changes, preview, export, session changes and when the tab is hidden. Wait for **Saved** before closing. A sudden shutdown can lose recent changes. Reopening the same site restores the active question, all answers, annotations, timers and display modes. The microphone stays off. Undo and redo start fresh when reopening a session. Recognition preferences are remembered separately.
+
+Sessions stay in the current browser profile and site origin (scheme, host and port). ParlNote does not upload session content or encrypt the local database. Clearing site data, private browsing or storage limits can remove or prevent saves. Keep a PDF of important work. PDF files cannot be reimported as editable sessions.
+
+If local storage is unavailable, you can work in this tab and use **Retry** after restoring access or freeing space. If another tab changes the same session, save a PDF of your edits before choosing **Reload latest**. Reloading discards this tab’s unsaved edits. Sessions cannot be merged automatically.
 
 ## Development
 
@@ -51,7 +59,7 @@ ParlNote uses React, TypeScript, and Vite. It runs entirely in the browser and r
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Run unit tests for French text comparison, edit history, and speech recognition. |
+| `npm test` | Run unit tests for French text comparison, edit history, session storage, and speech recognition. |
 | `npm run test:browser` | Run Playwright tests in desktop Chrome on port 5185 with simulated speech. Print samples go to `test-results/`. |
 | `npm run build` | Check TypeScript types and build the production frontend. |
 

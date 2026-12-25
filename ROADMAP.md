@@ -1,8 +1,10 @@
 # ParlNote v0.1 development roadmap
 
-**Current stage — Core example.** See [README.md](README.md) for startup and verification. The example keeps each question's transcript, corrections, reformulations and undo history in memory. It uses a fixed print title. The session controls and the `session/` folder below describe future work.
+**Current stage — Local session recovery.** The classroom workspace now saves sessions in IndexedDB and restores the last active question without requesting the microphone. See [README.md](README.md) for usage, local storage limits and verification.
 
-## Next steps
+## Completed classroom features
+
+- [x] Save, restore, open, rename and delete local sessions. Preserve structured speech records, teaching edits, display modes and clocks. Check revisions across tabs and fall back to memory when storage is unavailable.
 
 - [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Mark just the selected words and display the editable green alternative directly beneath them. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
 - [x] Simplify recording controls so **Pause** and **Stop** never appear together. Keep a clear way to resume recording or move into review.
@@ -20,28 +22,30 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 3. **Transcript.** Store the verified document, speech source records and separate correction and reformulation layers. Edits within each layer are non-overlapping. Undo and redo reapply newer final speech results to earlier snapshots.
 4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks when reading the teacher's edited text. Place reformulations outside the editable element so vertical caret movement skips them. Keep the caret in the editable wording. Open the reformulation window when the teacher types over a selection, never when a selection changes.
 5. **Comparison.** Split French words with `Intl.Segmenter` and align them with jsdiff's `diffArrays`. Compare Unicode NFC copies while retaining raw text. Then compare the spacing between the aligned words. Check apostrophes, hyphens, punctuation and spacing against the fixtures. Keep changes as text spans. Always compute them from verified and latest corrected text. Bypass diffing for reformulations.
-6. **Presentation and export.** Offer Original and Corrections. Each reformulation refers to a selection in the corrected wording. Finish locks the current question and shows its marked text with any alternatives. Print every question that has text from a snapshot. Use print CSS and the browser dialog.
+6. **Presentation and export.** Offer Original and Corrections. Each reformulation refers to a selection in the corrected wording. Preview locks the current question and shows its marked text with any alternatives. Print every question that has text from a snapshot. Use print CSS and the browser dialog.
+7. **Session storage.** Load the active session before mounting the editor. Overlay the current reducer state on the question list, debounce saves by 700 ms and checkpoint continuous input within four seconds. Flush pending edits when leaving a question, exporting or hiding the page. Waiting for final speech results precedes a session switch. Page shutdown is best effort.
+8. **Recovery and conflicts.** The `parlnote` database (version 1) has a `sessions` store keyed by ID with an `updatedAt` index and a separate `settings` store for the active ID and recognition preferences. Each save compares the revision and writes in one transaction. A conflict requires an explicit reload. Invalid rows stay intact. Retry can transfer temporary sessions from memory when storage becomes available.
 
-### Proposed state
+### Current state
 
 | Record | Fields and invariants |
 | --- | --- |
-| Practice session | Stable `id`, `title`, `language`, `createdAt`, optional `startedAt`, elapsed `durationMs`, cumulative `listeningMs` and ordered `segments`. Use ISO timestamps for dates and a monotonic clock for elapsed intervals. |
+| Practice session | Stable ID, schema version, revision, title, language, creation and update times, active question index and ordered questions. Completed when all questions are in preview. |
+| Question | Stable ID, document, editing mode, preview and display preferences, example flag, warning, elapsed time and listening time. |
 | Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working start and end in the document. |
 | Educational edit | Offsets in verified text for corrections or in corrected text for reformulations, the current replacement string and the teacher's intent. Compute sentence boundaries independently of microphone events. A later edit replaces only the matching intent on that passage. |
-| Transient state | Recognition instance, run identifiers, capability status, live hypotheses, focus, follow mode, display mode and undo stacks stay outside the session record. Exclude them from print data. |
+| Transient state | Recognition instance, run identifiers, capability status, live hypotheses, focus, follow mode and undo stacks stay outside the session record. Exclude them from print data. |
 
-This boundary lets another recognizer deliver the same events later. The editor only needs document text and teacher actions. No persistence layer or synchronization protocol is needed for v0.1.
+This boundary lets another recognizer deliver the same events later. The editor only needs document text and teacher actions. The storage repository owns IndexedDB access. No synchronization service is required.
 
 ### Directory structure
-
-The source follows this layout. Only `session/` is future work. `App.tsx` holds the questions and their timing for now.
 
 ```text
 src/
   main.tsx                 React entry point
   App.tsx                  Lesson workspace and toolbar composition
-  session/                 Future: session model, title, lesson timing and reset
+  session/                 Model, autosave, session state, title and history
+  storage/                 IndexedDB initialization and session repository
   speech/                  Web Speech adapter, controller and recording controls
   transcript/              Document edits, reducer, history and view projections
   editor/                  Continuous input, review markup and scroll behavior
@@ -84,7 +88,8 @@ The links point to the implementations reviewed. These are design references. On
 | Method | Checks |
 | --- | --- |
 | Automated comparison | Use [all eight fixtures](REQUIREMENTS.md#7-acceptance-examples), punctuation and Unicode variants. Assert the unchanged context and changed words. Verify that reformulation bypasses deletion markup. |
-| Automated state and history | Test empty input, baseline changes, corrections alongside reformulations, protected deletions, undo after new arrivals, Finish and Edit, independent question histories and the handout. |
+| Automated state and history | Test empty input, baseline changes, corrections alongside reformulations, protected deletions, undo after new arrivals, Preview and Edit, independent question histories and the handout. |
+| Local recovery | Use fake-indexeddb for serialized writes, revision checks, deletion and retry. Test reloads, reopening, conflicts, invalid data, storage failures and speech transitions in Chrome. |
 | Simulated recognition | Test permission denial, missing API, unavailable or downloading pack, rejected setup, changing interim results, multiple finals in one event, repeated text, repeated event, Stop and **Export PDF** with a late final, stale callbacks after reset, unexpected end, resume and clock accounting. |
 | Desktop Chrome | Use the real microphone where available. Try permission denial and recovery. Verify privacy labels before capture. Edit an earlier phrase as speech appends. Check focus, caret, selection and scroll. Undo the edit and verify later phrases remain. Stop, correct in place, then type over a selection to reformulate. Start one with an accent, using a dead key and the accent menu on a Mac. Repeat with 1,000 sentences. |
 | Print review | Check an empty question, one page, multiple pages, an entry taller than a page, grayscale, long titles and accented text. Print from the middle of a long transcript and check the first and last rows. Inspect print preview and the saved A4 PDF. Confirm canceling print leaves the session usable. |
