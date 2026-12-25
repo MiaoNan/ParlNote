@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Français](README.fr.md)
 
-ParlNote is a web application for teaching spoken French. It transcribes learners’ responses in real time and lets teachers mark corrections and suggest alternative phrasing directly in the transcript. Teachers can export the annotated transcript as a PDF so learners can review each answer alongside the feedback.
+ParlNote is a web application for teaching spoken French, English, Mandarin, Japanese and Korean. It transcribes learners’ responses in real time and lets teachers mark corrections and suggest alternative phrasing directly in the transcript. Teachers can export the annotated transcript as a PDF so learners can review each answer alongside the feedback.
 
 ![ParlNote showing grammar corrections in a French transcript and a suggested reformulation below the original sentence](image.png)
 
@@ -29,7 +29,7 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 
 ## Using ParlNote in a lesson
 
-1. **Capture an answer.** Choose **French (France)** or **French (Canada)** and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening.
+1. **Capture an answer.** Choose the language to transcribe, such as **French (France)**, and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening.
 2. **Review the wording.** Select **Stop** after dictation, or switch from **Fix transcript** to **Correct** after typing or an interruption. **Correct** is active by default in review. Edit the current wording directly. To correct selected words, delete them before you type. Red strikethroughs are protected. Select **Resume** to record more.
 3. **Suggest an alternative.** Select *beaucoup aimé* and type *adoré*. The window shows only your selection and your proposed wording. Press Enter or **Done** to save, or Esc to cancel. The original words stay highlighted. Click the green suggestion to revise it, or clear it to remove it. The up and down arrows move between lines of the transcript.
 4. **Preview feedback.** Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Preview** to make the question read-only, then switch between **Original** and **Corrections** to review the feedback. **Edit** returns to editing.

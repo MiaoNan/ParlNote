@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **Français**
 
-ParlNote est une application web dédiée à la pratique du français oral. Elle transcrit en temps réel les réponses des élèves. L’enseignant peut vérifier la transcription au fil de l’échange, puis corriger les erreurs de langue et proposer d’autres formulations. Il peut ensuite réunir les réponses et ses annotations dans une fiche de révision au format PDF.
+ParlNote est une application web dédiée à la pratique orale du français, de l’anglais, du mandarin, du japonais et du coréen. Elle transcrit en temps réel les réponses des élèves. L’enseignant peut vérifier la transcription au fil de l’échange, puis corriger les erreurs de langue et proposer d’autres formulations. Il peut ensuite réunir les réponses et ses annotations dans une fiche de révision au format PDF.
 
 ![ParlNote affiche les corrections grammaticales dans la transcription et une proposition de reformulation sous la phrase d’origine](image.png)
 
@@ -14,7 +14,7 @@ ParlNote distingue les erreurs de transcription des erreurs de langue. Les trois
 | --- | --- | --- |
 | **Fix transcript** · Rectifier la transcription | La reconnaissance vocale a mal interprété un mot. Vous pouvez le rectifier sans attribuer l’erreur à l’élève. | L’élève a dit *Lyon*, mais la transcription indique *Lille*. Remplacez *Lille* par *Lyon*. |
 | **Correct** · Corriger | L’élève a fait une erreur de grammaire ou de vocabulaire. Les mots supprimés apparaissent en rouge et sont barrés. Les ajouts apparaissent en vert. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
-| **Reformulation** · Reformuler | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît sous la phrase et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
+| **Reformulation** · Reformuler | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît sous ce passage et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
 
 ## Lancer l’application en local
 
@@ -29,7 +29,7 @@ Ouvrez dans Chrome l’adresse locale indiquée par Vite. Une fois les dépendan
 
 ## Utiliser ParlNote en cours
 
-1. **Recueillir une réponse.** Choisissez **French (France)** ou **French (Canada)**, puis cliquez sur **Start recording**. Vous pouvez aussi saisir la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte. Vous pouvez modifier les passages précédents pendant l’enregistrement.
+1. **Recueillir une réponse.** Choisissez la langue à transcrire, par exemple **French (France)**, puis cliquez sur **Start recording**. Vous pouvez aussi saisir la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte. Vous pouvez modifier les passages précédents pendant l’enregistrement.
 2. **Corriger le texte.** Cliquez sur **Stop** après la dictée. Après une saisie au clavier ou une interruption, passez de **Fix transcript** à **Correct**. Modifiez directement le texte. Pour corriger des mots sélectionnés, effacez-les avant de taper. Les mots barrés en rouge sont protégés. Cliquez sur **Resume** pour reprendre la dictée.
 3. **Proposer une reformulation.** Sélectionnez un passage et commencez à taper. La fenêtre affiche la sélection et votre proposition. Appuyez sur Entrée ou cliquez sur **Done** pour enregistrer, ou sur Échap pour annuler. Le passage reste surligné. Cliquez sur la proposition en vert pour la modifier ou effacez son contenu pour la supprimer.
 4. **Relire les annotations.** Cliquez sur **Preview** et passez de **Original** à **Corrections** pour comparer les deux versions. Cliquez sur **Edit** pour reprendre la correction. Si vous modifiez un passage annoté avec **Fix transcript**, les annotations concernées disparaissent. **Undo** permet de les rétablir.
