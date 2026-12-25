@@ -6,6 +6,7 @@ import { Language, Recorder } from './speech/Recorder'
 import { Export } from './export/Export'
 import { removalNotice, transcript } from './transcript/transcript'
 import { useSpeech } from './speech/useSpeech'
+import { useCapture, type SharedAudio } from './audio/useCapture'
 import { SessionRepository, type Start } from './storage/sessionRepository'
 import { useSession, type Session, type SessionAction } from './session/useSession'
 import { SessionBar } from './session/SessionBar'
@@ -28,12 +29,14 @@ function Lesson({ initial, repository, replace }: {
   initial: Start; repository: SessionRepository; replace: (next: Start) => void
 }) {
   const session = useSession(repository, initial, replace)
-  return <Workspace key={session.index} session={session} />
+  // Shared audio outlasts a question, but never the session.
+  const audio = useCapture()
+  return <Workspace key={session.index} session={session} audio={audio} />
 }
 
 type Departure = 'preview' | 'print' | 'new' | -1 | 1 | SessionAction
 
-function Workspace({ session }: { session: Session }) {
+function Workspace({ session, audio }: { session: Session; audio: SharedAudio }) {
   const { questions, index, settings, missed, move, writer, title } = session
   const initial = questions[index]
   const [current, dispatch] = useReducer(transcript, initial.history)
@@ -76,7 +79,7 @@ function Workspace({ session }: { session: Session }) {
     // that it does not show yet would count as deleted.
     else flushSync(() => dispatch({ type: 'speech', result }))
     setExample(false)
-  }, () => composing(false), settings, initial.recorded, initial.warning)
+  }, () => composing(false), settings, initial.recorded, initial.warning, audio)
   const listening = mic.phase === 'Listening'
   const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
@@ -104,7 +107,7 @@ function Workspace({ session }: { session: Session }) {
   useLayoutEffect(() => {
     if (mounted.current) stage(false, previewing && !lastPreview.current)
     lastPreview.current = previewing
-  }, [doc, review, previewing, view, example, title, mic.language, mic.mode, mic.warning, clock, listening])
+  }, [doc, review, previewing, view, example, title, mic.language, mic.mode, mic.source, mic.warning, clock, listening])
 
   const flush = useEffectEvent(() => {
     if (listening) stage()
@@ -163,7 +166,7 @@ function Workspace({ session }: { session: Session }) {
       // A new page goes after the last question, however many follow this one.
       move(action === 'new' ? questions.length - index : action, {
         ...snapshot(true), history: transcript(current, { type: 'dismiss' }),
-      }, { language: mic.language, mode: mic.mode, unavailable: mic.phase === 'Recognition unavailable' }, warning)
+      }, { language: mic.language, mode: mic.mode, source: mic.source, unavailable: mic.phase === 'Recognition unavailable' }, warning)
     }
   }
 
@@ -255,7 +258,7 @@ function Workspace({ session }: { session: Session }) {
       </header>
       <SessionBar session={session} busy={mic.busy} request={leave} />
       <main className="frame">
-        <Recorder mic={mic} locked={previewing}>
+        <Recorder mic={mic} audio={audio} locked={previewing}>
           <button className="secondary new-page" disabled={mic.busy} onClick={() => leave('new')}>
             <FilePlus size={16} />New page
           </button>

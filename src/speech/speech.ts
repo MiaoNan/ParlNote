@@ -14,7 +14,7 @@ interface Recognition {
   onend: () => void
   onerror: (event: { error: string }) => void
   onresult: (event: { results: Results; resultIndex: number }) => void
-  start(): void
+  start(track?: MediaStreamTrack): void
   stop(): void
   abort(): void
 }
@@ -24,12 +24,34 @@ interface RecognitionClass {
   install?(options: PackOptions): Promise<boolean>
 }
 
-export function browserRecognition() {
-  const api = window as Window & {
+export function browserRecognition(from: Window = window) {
+  const api = from as Window & {
     SpeechRecognition?: RecognitionClass
     webkitSpeechRecognition?: RecognitionClass
   }
   return api.SpeechRecognition ?? api.webkitSpeechRecognition
+}
+
+// A browser that doesn't know about tracks ignores the argument and opens the microphone.
+// A recognizer from a removed frame can never start, so it is safe to ask:
+// only a browser that reads the argument rejects its type.
+export function acceptsTrack() {
+  const frame = document.createElement('iframe')
+  frame.hidden = true
+  document.body.append(frame)
+  try {
+    const API = browserRecognition(frame.contentWindow!)
+    if (!API) return false
+    const recognizer = new API()
+    frame.remove()
+    recognizer.start({} as MediaStreamTrack)
+    return false
+  } catch (error) {
+    // The error belongs to the frame, so instanceof doesn't recognize it.
+    return (error as Error).name === 'TypeError'
+  } finally {
+    frame.remove()
+  }
 }
 
 const options = (lang: string, quality: Quality): PackOptions => ({
@@ -71,6 +93,18 @@ const errors: Record<string, string> = {
   'language-not-supported': 'This language is unavailable for the selected recognition mode. Try the other French locale or recognition mode, or type the transcript.',
   'aborted': 'Recognition was interrupted. Continue when you’re ready.',
 }
+const sharedErrors: Record<string, string> = {
+  ...errors,
+  'not-allowed': 'The browser did not accept the shared audio. Update Chrome, or choose another audio source.',
+  'audio-capture': 'The shared audio could not be read. Stop sharing, then choose it again.',
+}
+
+// Silence and dropped connections end the browser service every few seconds or minutes.
+const passing = ['no-speech', 'network']
+const short = 5000
+// The service cuts a session after five minutes and drops the words since the last phrase.
+// End it earlier, right after a phrase.
+const renewal = 240_000
 
 export async function prepareSpeech(lang: string, mode: Processing, events: Events, API = browserRecognition()) {
   if (!API) throw new SpeechProblem('Speech recognition is unavailable. Try desktop Chrome or add text manually.')
@@ -98,15 +132,85 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
     if (!mic.processLocally) throw new SpeechProblem(unsupported)
   }
 
+  // A shared track keeps listening through these ends, always with the same track.
+  // The microphone ends at the first one, and the teacher resumes.
+  let track: MediaStreamTrack | undefined
+  let started = false
+  let halted = false
+  let failure = ''
+  let began = 0
+  let heard = false
+  let failures = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let guess = ''
   // Each start has its own result indices. Never deduplicate by text.
   const emitted = new Set<number>()
-  mic.onstart = events.started
-  mic.onend = events.ended
-  mic.onerror = ({ error }) => events.error(errors[error] ?? 'Speech recognition stopped unexpectedly. Please retry.', error)
+
+  function listen() {
+    emitted.clear()
+    failure = ''
+    heard = false
+    began = performance.now()
+    // The microphone needs a call with no argument. Even undefined is refused as a track.
+    if (track) mic.start(track)
+    else mic.start()
+  }
+
+  function fail(error: string) {
+    halted = true
+    const messages = track ? sharedErrors : errors
+    events.error(messages[error] ?? 'Speech recognition stopped unexpectedly. Please retry.', error)
+  }
+
+  function again() {
+    retry = undefined
+    try {
+      listen()
+    } catch {
+      fail('audio-capture')
+      events.ended()
+    }
+  }
+
+  // On-device recognition can end on a guess that it never makes final.
+  function keepGuess() {
+    if (!track || !guess) return
+    events.final(guess)
+    guess = ''
+    events.interim('')
+  }
+
+  mic.onstart = () => {
+    if (started) return
+    started = true
+    events.started()
+  }
+  mic.onerror = ({ error }) => {
+    if (track && !halted && passing.includes(error)) failure = error
+    else fail(error)
+  }
+  mic.onend = () => {
+    if (!track) return events.ended()
+    keepGuess()
+    if (halted || track.readyState !== 'live') return events.ended()
+    const lasted = performance.now() - began
+    const quick = !heard && lasted < short
+    // A service that never answers says so only after half a minute.
+    if (heard) failures = 0
+    else if (quick || (failure === 'network' && lasted < renewal)) failures++
+    if (failures > 2) {
+      if (failure) fail(failure)
+      return events.ended()
+    }
+    if (quick) retry = setTimeout(again, 1000)
+    else again()
+  }
   mic.onresult = ({ results, resultIndex }) => {
+    let finished = false
     for (let i = resultIndex; i < results.length; i++) {
       if (!results[i].isFinal || emitted.has(i)) continue
       emitted.add(i)
+      finished = true
       const text = results[i][0].transcript
       if (text.trim()) events.final(text)
     }
@@ -115,12 +219,28 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
     for (let i = results.length - 1; i >= 0 && !results[i].isFinal; i--) {
       pending.unshift(results[i][0].transcript.trim())
     }
-    events.interim(pending.join(' '))
+    heard = true
+    guess = pending.join(' ')
+    events.interim(guess)
+    if (track && !halted && mode === 'browser' && finished && performance.now() - began > renewal) mic.stop()
   }
   return {
     basic: quality === 'command',
-    start: () => mic.start(),
-    stop: () => mic.stop(),
-    abort: () => mic.abort(),
+    keepGuess,
+    start(shared?: MediaStreamTrack) {
+      track = shared
+      listen()
+    },
+    stop() {
+      halted = true
+      if (retry === undefined) return mic.stop()
+      clearTimeout(retry)
+      events.ended()
+    },
+    abort() {
+      halted = true
+      clearTimeout(retry)
+      mic.abort()
+    },
   }
 }

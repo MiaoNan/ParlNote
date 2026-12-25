@@ -26,9 +26,10 @@ export class Autosave {
 
   stage(questions: Question[], index: number, title: string, settings: Preferences, immediate = false) {
     if (this.closed) return
-    const { language, mode } = settings
+    const { language, mode, source } = settings
     this.preferencesChanged ||= language !== this.settings.language || mode !== this.settings.mode
-    this.settings = { language, mode }
+      || source !== this.settings.source
+    this.settings = { language, mode, source }
     const used = this.session.revision || title !== this.originalTitle || questions.length > 1
       || questions.some(q => q.history.doc.text || q.history.doc.speech.length || q.recorded)
     // An empty launch (or repeated New Session) needs no history entry.

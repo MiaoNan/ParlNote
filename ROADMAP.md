@@ -1,9 +1,10 @@
 # ParlNote v0.1 development roadmap
 
-**Current stage — Local session recovery.** The classroom workspace now saves sessions in IndexedDB and restores the last active question without requesting the microphone. See [README.md](README.md) for usage, local storage limits and verification.
+**Current stage — Online lessons.** ParlNote can transcribe a meeting window, a browser tab or the whole computer besides the microphone. The feature is built and tested in Chrome on Linux. The [checklist for macOS and Windows](MEETING_AUDIO.md#checklist-for-a-real-computer) is still open. See [README.md](README.md) for usage and local storage limits.
 
 ## Completed classroom features
 
+- [x] Transcribe shared audio. Choose the source in the recording toolbar, see its level, keep it across questions, and recover when sharing or recognition ends.
 - [x] Save, restore, open, rename and delete local sessions. Preserve structured speech records, teaching edits, display modes and clocks. Check revisions across tabs and fall back to memory when storage is unavailable.
 
 - [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Mark just the selected words and display the editable green alternative directly beneath them. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
@@ -17,8 +18,8 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 
 ### Information flow
 
-1. **Input.** The Web Speech adapter asks the browser to listen to its default microphone. No separate media recorder or duplicate microphone stream is needed. The adapter owns recognition capability checks and browser callbacks. It emits status, interim text, final text and errors. A fake adapter can supply the same events in tests.
-2. **Recognition lifecycle.** The recording controller tracks user intent, run identity, active listening time and cleanup. Handle changed results from `resultIndex`, accounting for the interim tail shrinking. Deduplicate final events by session, run and result index. Identical words at separate indices are legitimate. Finish the previous run before starting another. Invalidate stale callbacks and pending setup promises on reset.
+1. **Input.** The Web Speech adapter asks the browser to listen to its default microphone, or to a shared audio track. No media recorder or duplicate microphone stream is needed. The audio layer asks for the track, checks what it holds and releases it. It knows nothing about recognition, so another recognizer can use the same track later. The adapter owns recognition capability checks and browser callbacks. It emits status, interim text, final text and errors. A fake adapter can supply the same events in tests.
+2. **Recognition lifecycle.** The recording controller tracks user intent, run identity, active listening time and cleanup. Handle changed results from `resultIndex`, accounting for the interim tail shrinking. Deduplicate final events by session, run and result index. Identical words at separate indices are legitimate. Finish the previous run before starting another. With a shared track, the adapter restarts recognition itself and reports one run. Invalidate stale callbacks and pending setup promises on reset.
 3. **Transcript.** Store the verified document, speech source records and separate correction and reformulation layers. Edits within each layer are non-overlapping. Undo and redo reapply newer final speech results to earlier snapshots.
 4. **Editor.** Keep the input mounted during dictation, preserving selection and scroll while appending text. During review, use one editable document with inline annotations. Exclude deletion marks when reading the teacher's edited text. Place reformulations outside the editable element so vertical caret movement skips them. Keep the caret in the editable wording. Open the reformulation window when the teacher types over a selection, never when a selection changes.
 5. **Comparison.** Split French words with `Intl.Segmenter` and align them with jsdiff's `diffArrays`. Compare Unicode NFC copies while retaining raw text. Then compare the spacing between the aligned words. Check apostrophes, hyphens, punctuation and spacing against the fixtures. Keep changes as text spans. Always compute them from verified and latest corrected text. Bypass diffing for reformulations.
@@ -34,7 +35,7 @@ Use one React application in TypeScript with Vite, Tailwind CSS, Lucide React, n
 | Question | Stable ID, document, editing mode, preview and display preferences, example flag, warning, elapsed time and listening time. |
 | Transcript | Continuous verified text and source events with immutable original transcript, ID and relative timestamp. Each source has a working start and end in the document. |
 | Educational edit | Offsets in verified text for corrections or in corrected text for reformulations, the current replacement string and the teacher's intent. Compute sentence boundaries independently of microphone events. A later edit replaces only the matching intent on that passage. |
-| Transient state | Recognition instance, run identifiers, capability status, live hypotheses, focus, follow mode and undo stacks stay outside the session record. Exclude them from print data. |
+| Transient state | Recognition instance, shared tracks, run identifiers, capability status, live hypotheses, focus, follow mode and undo stacks stay outside the session record. Exclude them from print data. |
 
 This boundary lets another recognizer deliver the same events later. The editor only needs document text and teacher actions. The storage repository owns IndexedDB access. No synchronization service is required.
 
@@ -46,6 +47,7 @@ src/
   App.tsx                  Lesson workspace and toolbar composition
   session/                 Model, autosave, session state, title and history
   storage/                 IndexedDB initialization and session repository
+  audio/                   Sources, screen capture checks and level meter
   speech/                  Web Speech adapter, controller and recording controls
   transcript/              Document edits, reducer, history and view projections
   editor/                  Continuous input, review markup and scroll behavior
@@ -56,7 +58,8 @@ tests/
   fixtures/                French examples and a simulated recognizer
   comparison.test.ts       Changed spans and French boundaries
   transcript.test.ts       Actions, undo, projections and handout
-  speech.test.ts           Capability checks, interim text and final results
+  speech.test.ts           Capability checks, interim text, final results and restarts
+  capture.test.ts          Shared audio, refusals and cleanup
 ```
 
 ## Source review and design choices
@@ -91,6 +94,7 @@ The links point to the implementations reviewed. These are design references. On
 | Automated state and history | Test empty input, baseline changes, corrections alongside reformulations, protected deletions, undo after new arrivals, Preview and Edit, independent question histories and the handout. |
 | Local recovery | Use fake-indexeddb for serialized writes, revision checks, deletion and retry. Test reloads, reopening, conflicts, invalid data, storage failures and speech transitions in Chrome. |
 | Simulated recognition | Test permission denial, missing API, unavailable or downloading pack, rejected setup, changing interim results, multiple finals in one event, repeated text, repeated event, Stop and **Export PDF** with a late final, stale callbacks after reset, unexpected end, resume and clock accounting. |
+| Shared audio | Use real tracks and Web Audio with a simulated picker and recognizer. Test each source, refusals, cancellation, silence, restarts, a lost source, page changes and cleanup. Run Chrome's own capture with its test source. Follow the [manual checklist](MEETING_AUDIO.md#checklist-for-a-real-computer) on macOS and Windows. |
 | Desktop Chrome | Use the real microphone where available. Try permission denial and recovery. Verify privacy labels before capture. Edit an earlier phrase as speech appends. Check focus, caret, selection and scroll. Undo the edit and verify later phrases remain. Stop, correct in place, then type over a selection to reformulate. Start one with an accent, using a dead key and the accent menu on a Mac. Repeat with 1,000 sentences. |
 | Print review | Check an empty question, one page, multiple pages, an entry taller than a page, grayscale, long titles and accented text. Print from the middle of a long transcript and check the first and last rows. Inspect print preview and the saved A4 PDF. Confirm canceling print leaves the session usable. |
 
