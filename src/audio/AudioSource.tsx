@@ -20,9 +20,9 @@ const steps: Record<Shared, string> = {
 }
 
 export function SourcePicker({ source, locked, choose }: { source: Source; locked: boolean; choose(to: Source): void }) {
-  const { label, icon: Icon, does } = about[source]
+  const { label, does } = about[source]
   return <label className="picker source" title={does}>
-    <Icon size={17} />{label}<ChevronDown size={14} />
+    {label}<ChevronDown size={14} />
     <select aria-label="Audio source" value={source} disabled={locked} onChange={e => choose(e.target.value as Source)}>
       {Object.entries(about).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
     </select>

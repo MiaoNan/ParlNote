@@ -1,5 +1,31 @@
 import type { Edit } from '../transcript/transcript'
 
+// TypeScript doesn't describe it yet.
+declare class ScrollTimeline extends AnimationTimeline {
+  constructor(options: { source: Element })
+}
+
+// Chrome scrolls the text without waiting for the page, so anything the page moves on a scroll
+// event trails behind. Here Chrome learns the whole way in advance and moves both at once: how far
+// the element is shifted with the text at its start, at each turn and at its end. The way fits one
+// length of the text, so it has to be given again when that changes.
+export function moveWithText(el: HTMLElement, text: HTMLElement, shiftAt: (scroll: number) => number, turns: number[] = []) {
+  for (const earlier of el.getAnimations()) earlier.cancel()
+  const shift = (scroll: number) => 'translateY(' + shiftAt(scroll) + 'px)'
+  // This holds until the browser takes over, and in a browser that can't.
+  el.style.transform = shift(text.scrollTop)
+  if (text.scrollHeight <= text.clientHeight || !('ScrollTimeline' in window)) return
+  // Both heights are rounded. When the page is zoomed, the text may scroll a little further.
+  const end = text.scrollHeight - text.clientHeight + 1
+  const stops = [0, ...turns.filter(scroll => scroll > 0 && scroll < end).sort((a, b) => a - b), end]
+  el.animate(
+    stops.map(scroll => ({ offset: scroll / end, transform: shift(scroll) })),
+    { timeline: new ScrollTimeline({ source: text }), rangeEnd: end + 'px', fill: 'both' } as KeyframeAnimationOptions,
+  )
+}
+
+export const movesWithText = (el: HTMLElement) => el.getAnimations().length > 0
+
 // Only wrap editable text. A selection can cross a correction, but the
 // red deletion between its words never contributes to its offsets.
 export function markSources(body: DocumentFragment, notes: Edit[]) {
@@ -41,9 +67,9 @@ export function markSources(body: DocumentFragment, notes: Edit[]) {
 export function positionNotes(field: HTMLElement, layer: HTMLElement) {
   if (!layer.childElementCount || !field.clientWidth) return
   const area = field.getBoundingClientRect()
-  const style = getComputedStyle(field)
-  const left = parseFloat(style.paddingLeft)
-  const right = field.clientWidth - parseFloat(style.paddingRight)
+  const left = parseFloat(getComputedStyle(field).paddingLeft)
+  // The French stops earlier than the sheet. Notes may use the room beside it.
+  const right = field.clientWidth - left
   const groups = new Map<string, HTMLElement[]>()
   for (const span of field.querySelectorAll<HTMLElement>('[data-source]')) {
     const key = span.dataset.source!
@@ -95,9 +121,9 @@ export function positionNotes(field: HTMLElement, layer: HTMLElement) {
     note.style.left = start + 'px'
     note.style.top = tops[i] + 'px'
   })
-  scrollNotes(field, layer)
+  moveWithText(layer, field, scroll => -scroll)
 }
 
 export function scrollNotes(field: HTMLElement, layer: HTMLElement) {
-  layer.style.transform = 'translateY(' + -field.scrollTop + 'px)'
+  if (!movesWithText(layer)) layer.style.transform = 'translateY(' + -field.scrollTop + 'px)'
 }

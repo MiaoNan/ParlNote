@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
-import { markSources, positionNotes, scrollNotes } from './annotations'
+import { markSources, movesWithText, moveWithText, positionNotes, scrollNotes } from './annotations'
 import { compare } from '../comparison/compare'
 import { blank } from '../comparison/PassageText'
 import { correctedText, draftOf, draftOver, passages, type DocumentText, type Draft, type Edit, type Span, type View } from '../transcript/transcript'
@@ -242,15 +242,31 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
   }
 
   function place() {
-    const el = panel.current!, gap = 8
+    const el = panel.current!, text = field.current!, gap = 8
     const { clientWidth, clientHeight } = document.documentElement
-    const area = field.current!.getBoundingClientRect()
+    const { offsetHeight: height } = el, { scrollTop } = text
+    const area = text.getBoundingClientRect()
     const target = sourceRange().getBoundingClientRect()
-    const below = clamp(target.bottom, area.top, area.bottom) + gap
-    const above = clamp(target.top, area.top, area.bottom) - gap - el.offsetHeight
-    const top = below + el.offsetHeight + gap <= clientHeight ? below : above
-    el.style.top = clamp(top, gap, clientHeight - el.offsetHeight - gap) + 'px'
+    const topAt = (scroll: number) => {
+      const moved = scrollTop - scroll
+      const below = clamp(target.bottom + moved, area.top, area.bottom) + gap
+      const above = clamp(target.top + moved, area.top, area.bottom) - gap - height
+      return clamp(below + height + gap <= clientHeight ? below : above, gap, clientHeight - height - gap)
+    }
+    const top = topAt(scrollTop)
+    el.style.top = top + 'px'
     el.style.left = clamp(target.left, gap, clientWidth - el.offsetWidth - gap) + 'px'
+    // It follows the text, and turns where the text passes an edge or the window changes sides.
+    const turns = [
+      target.bottom - area.top, target.bottom - area.bottom, target.bottom,
+      target.top - area.top, target.top - area.bottom, target.top - clientHeight,
+      target.bottom + height + 2 * gap - clientHeight, target.top - height - 2 * gap,
+    ].flatMap(moved => [scrollTop + moved - .01, scrollTop + moved + .01])
+    moveWithText(el, text, scroll => topAt(scroll) - top, [scrollTop, ...turns])
+  }
+
+  function scrolled(event: Event) {
+    if (event.target !== field.current || !movesWithText(panel.current!)) place()
   }
 
   useLayoutEffect(() => {
@@ -263,7 +279,9 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
     const resized = new ResizeObserver(place)
     resized.observe(field.current!)
     window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
+    window.addEventListener('scroll', scrolled, true)
+    // On its way the window may be between two pixels, which blurs it. At rest it is placed exactly.
+    window.addEventListener('scrollend', place, true)
     // Printing from the browser does not move focus, so Export asks for the text.
     const save = () => close()
     window.addEventListener('savedraft', save)
@@ -271,7 +289,8 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
       resized.disconnect()
       CSS.highlights.delete('reformulating')
       window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('scroll', scrolled, true)
+      window.removeEventListener('scrollend', place, true)
       window.removeEventListener('savedraft', save)
     }
   }, [])
@@ -441,7 +460,9 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
   }
 
   function commit() {
-    if (composing.current || locked) return
+    if (locked) return
+    // The document waits for the finished accent. The text on screen may already have a line more.
+    if (composing.current) return positionNotes(field.current!, layer.current!)
     const el = field.current!
     const range = document.createRange()
     range.selectNodeContents(el)
@@ -531,6 +552,7 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
         if (e.key === 'Enter' || e.key === ' ') editAlternative(e)
       }}>
       {notes.map(note => <span className="alternative" data-start={note.start} key={note.start}
+        data-editing={draft && note.start >= draft.range.start && note.start < draft.range.end || undefined}
         role={locked ? undefined : 'button'} tabIndex={locked || draft ? undefined : 0}
         title={locked ? undefined : 'Edit reformulation'}
         onFocus={event => {

@@ -1,5 +1,5 @@
 import { useRef, type MouseEvent, type ReactNode } from 'react'
-import { AudioLines, ChevronDown, Cloud, Info, Play, ShieldCheck, Square } from 'lucide-react'
+import { AudioLines, ChevronDown, Info, Play, Square } from 'lucide-react'
 import { time } from '../transcript/transcript'
 import type { Processing } from './speech'
 import type { useSpeech } from './useSpeech'
@@ -66,13 +66,12 @@ export function Recorder({ mic, audio, locked, children }: {
         </button>
         <div className="timer" aria-label="Recording time">
           {mic.source === 'microphone'
-            ? <AudioLines size={19} className={listening ? 'text-indigo-600' : 'text-slate-400'} />
+            ? <AudioLines size={19} className={listening ? 'text-(--accent)' : 'text-(--muted)'} />
             : <Meter level={meter} sound={sound} />}{time(mic.elapsed)}
         </div>
         <span className="rule" />
         <SourcePicker source={mic.source} locked={locked || mic.busy || listening} choose={mic.chooseSource} />
         <label className="picker">
-          {local ? <ShieldCheck size={17} /> : <Cloud size={17} />}
           {local ? 'On-device only' : 'Browser service'}
           <ChevronDown size={14} />
           <select aria-label="Recognition mode" value={mic.mode} disabled={locked || mic.busy || listening}
