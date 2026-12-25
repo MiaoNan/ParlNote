@@ -2688,3 +2688,111 @@ test('hiding the tab flushes speech and listening time before the next timer che
   await expect(status(page)).toHaveText('Ready')
   expect(await page.evaluate(() => !!window.fake)).toBe(false)
 })
+
+test('the header keeps the name, the language and the arrows apart at each width', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => document.fonts.ready)
+  for (const language of ['fr-FR', 'fr-CA']) {
+    await page.getByLabel('French locale').selectOption(language)
+    for (const width of [1366, 1041, 1040, 951, 950, 890, 841, 820, 800, 781, 780, 600, 390, 375, 320]) {
+      await page.setViewportSize({ width, height: 850 })
+      const [name, menu, ...rest] = await page.evaluate(() => {
+        const title = document.createRange()
+        title.selectNodeContents(document.querySelector('h1')!)
+        return [title, ...document.querySelectorAll('.language, .topbar button')].map(item => {
+          const { left, right, top, bottom } = item.getBoundingClientRect()
+          return { left, right, top, bottom }
+        })
+      })
+      expect(menu.left - name.right, `${language} beside the name at ${width}`).toBeGreaterThan(4)
+      for (const other of rest) {
+        const apart = other.left >= menu.right + (width > 780 ? 8 : 0) || other.top >= menu.bottom || other.bottom <= menu.top
+        expect(apart, `${language} beside a button at ${width}`).toBe(true)
+        expect(other.right).toBeLessThanOrEqual(width)
+      }
+    }
+  }
+})
+
+test('the title, the French and the footer share their edges, and New page stands above Preview', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Try example').click()
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [1366, 950, 820, 700, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    const { left, right } = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      const french = document.createRange()
+      french.selectNodeContents(document.querySelector('.review')!)
+      return {
+        left: [box('.sheet h2').left, french.getClientRects()[0].left, box('.live').left],
+        right: [box('.new-page').right, box('.sheet-actions').right, box('.hint').right],
+      }
+    })
+    for (const edges of [left, right]) {
+      expect(Math.max(...edges) - Math.min(...edges), `${edges} at ${width}`).toBeLessThan(1)
+    }
+  }
+})
+
+test('a note gives way to the window that edits it, and nothing moves', async ({ page }) => {
+  const review = await reviewed(page)
+  await reformulate(review, film, 'Le film m’a plu.')
+  await reformulate(review, 'Et toi', 'Et vous')
+  const notes = page.locator('.notes .alternative')
+  await expect(notes).toHaveCount(2)
+  const places = () => notes.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()))
+  const before = await places()
+  await notes.first().click()
+  const { dialog } = windowOf(page)
+  await expect(dialog).toBeVisible()
+  await expect(notes.first()).toBeHidden()
+  await expect(notes.last()).toBeVisible()
+  expect(await places()).toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(notes.first()).toBeVisible()
+})
+
+test('a notice about removed feedback leaves long live speech a full line', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await page.getByRole('textbox').fill(film)
+  await page.getByRole('button', { name: 'Correct', exact: true }).click()
+  await reformulate(page.locator('.review'), film, 'Le film m’a plu.')
+  await page.getByRole('button', { name: 'Fix transcript' }).click()
+  await page.getByRole('textbox').fill('Autre chose.')
+  const footer = page.locator('footer')
+  await expect(footer).toContainText('Undo to restore.')
+  await record(page).click()
+  const live = status(page).locator('[lang=fr]')
+  await expect(live).toHaveText('…')
+  const { height } = (await footer.boundingBox())!
+  for (const [width, words] of [1366, 390].flatMap(width => [20, 23, 26, 29, 32, 35].map(words => [width, words]))) {
+    await page.setViewportSize({ width, height: 850 })
+    // Wherever the line would break, a full line stays in view.
+    const phrase = 'longtemps '.repeat(words) + 'enfin ' + words
+    await page.evaluate(phrase => window.fake.emit([], phrase), phrase)
+    await expect(live).toHaveText(phrase)
+    await expect(footer).toContainText('Undo to restore.')
+    expect((await footer.boundingBox())!.height).toBe(height)
+    const [room, end] = await live.evaluate(el => {
+      const text = document.createRange(), length = el.textContent!.length
+      text.setStart(el.firstChild!, length - 25)
+      text.setEnd(el.firstChild!, length)
+      return [el, text].map(item => item.getBoundingClientRect().toJSON())
+    })
+    expect(end.left, `${words} words at ${width}`).toBeGreaterThanOrEqual(room.left)
+    expect(end.right, `${words} words at ${width}`).toBeLessThanOrEqual(room.right + 1)
+    expect(end.height, `${words} words at ${width}`).toBeLessThan(30)
+  }
+})
+
+test('a note uses the room beside the French before it takes a second line', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 })
+  const review = await reviewed(page, 'Le week-end dernier, je suis allé à Lyon avec des amis et nous avons visité la vieille ville.')
+  await reformulate(review, 'nous', 'et nous avons découvert la vieille ville')
+  const note = page.locator('.notes .alternative')
+  await expect(note).toBeVisible()
+  expect((await note.boundingBox())!.height).toBeLessThan(30)
+})

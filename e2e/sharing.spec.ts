@@ -685,4 +685,52 @@ test('the toolbar holds the source, the level and every notice at each width', a
   await page.clock.fastForward(13_000)
   await expect(button(page, 'Share again')).toBeVisible()
   await fits('silent')
+  await page.clock.fastForward(3_600_000)
+  await expect(page.locator('.timer')).toHaveText('01:00:13')
+  await fits('after an hour')
+})
+
+test('the clock and the menus stay in place while the recording button changes', async ({ page }) => {
+  await fakeMeeting(page)
+  await source(page).selectOption('meeting')
+  for (const width of [1366, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    const places = () => page.locator('.recording .timer, .recording .picker').evaluateAll(items =>
+      items.map(item => { const { x, y } = item.getBoundingClientRect(); return { x, y } }))
+    const start = await places()
+    await page.evaluate(() => window.meeting.hold('pick'))
+    await recorder(page).click()
+    await expect(recorder(page)).toHaveText('Selecting audio…')
+    expect(await places(), `selecting at ${width}`).toEqual(start)
+    await page.evaluate(() => window.meeting.go())
+    await expect(recorder(page)).toHaveText('Stop')
+    expect(await places(), `listening at ${width}`).toEqual(start)
+    await recorder(page).click()
+    await expect(recorder(page)).toHaveText('Resume')
+    expect(await places(), `stopped at ${width}`).toEqual(start)
+    await button(page, 'Stop sharing').click()
+  }
+})
+
+test('long live speech keeps the page in place and shows the newest words', async ({ page }) => {
+  await shareMeeting(page)
+  await say(page, 'Je vais au marché. Il fait beau.')
+  for (const width of [1366, 820, 390]) {
+    await page.setViewportSize({ width, height: 850 })
+    await say(page, 'Bien.', 'et')
+    const live = status(page).locator('[lang=fr]')
+    await expect(live).toHaveText('et')
+    const box = await text(page).boundingBox()
+    await say(page, 'Bien.', 'et alors nous avons marché longtemps dans la ville '.repeat(8) + 'enfin')
+    await expect(live).toContainText('enfin')
+    expect(await text(page).boundingBox(), `at ${width}`).toEqual(box)
+    const [last, room] = await live.evaluate(el => {
+      const words = document.createRange(), end = el.textContent!.length
+      words.setStart(el.firstChild!, end - 5)
+      words.setEnd(el.firstChild!, end)
+      return [words, el].map(item => item.getBoundingClientRect().bottom)
+    })
+    // The box of a letter is a little taller than its line.
+    expect(last, `at ${width}`).toBeLessThanOrEqual(room + 2)
+  }
 })

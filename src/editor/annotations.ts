@@ -41,9 +41,9 @@ export function markSources(body: DocumentFragment, notes: Edit[]) {
 export function positionNotes(field: HTMLElement, layer: HTMLElement) {
   if (!layer.childElementCount || !field.clientWidth) return
   const area = field.getBoundingClientRect()
-  const style = getComputedStyle(field)
-  const left = parseFloat(style.paddingLeft)
-  const right = field.clientWidth - parseFloat(style.paddingRight)
+  const left = parseFloat(getComputedStyle(field).paddingLeft)
+  // The French stops earlier than the sheet. Notes may use the room beside it.
+  const right = field.clientWidth - left
   const groups = new Map<string, HTMLElement[]>()
   for (const span of field.querySelectorAll<HTMLElement>('[data-source]')) {
     const key = span.dataset.source!

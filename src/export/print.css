@@ -3,8 +3,8 @@
   :root { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; color: #111; }
   .app { display: none !important; }
   .print-only { display: block; font-size: 10pt; }
-  .print-question h2 { font-size: 12pt; margin: 16pt 0 6pt; break-after: avoid; }
-  .print-only h1 { font-size: 19pt; margin-bottom: 6pt; }
+  .print-question h2 { font-size: 12pt; font-weight: 655; letter-spacing: -.6px; margin: 16pt 0 6pt; break-after: avoid; }
+  .print-only h1 { font-size: 19pt; font-weight: 730; letter-spacing: -.95px; margin-bottom: 6pt; }
   .legend { margin: 10pt 0 18pt; }
   .print-only section { display: grid; grid-template-columns: 46pt minmax(0,1fr); border-top: .6pt solid #ddd; padding: 10pt 0; break-inside: avoid; }
   .print-only section > div { grid-column: 2; }

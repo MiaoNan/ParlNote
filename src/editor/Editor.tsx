@@ -531,6 +531,7 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
         if (e.key === 'Enter' || e.key === ' ') editAlternative(e)
       }}>
       {notes.map(note => <span className="alternative" data-start={note.start} key={note.start}
+        data-editing={draft && note.start >= draft.range.start && note.start < draft.range.end || undefined}
         role={locked ? undefined : 'button'} tabIndex={locked || draft ? undefined : 0}
         title={locked ? undefined : 'Edit reformulation'}
         onFocus={event => {

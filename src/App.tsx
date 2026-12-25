@@ -233,7 +233,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       <header className="topbar">
         <div className="frame">
           <div className="flex items-center gap-5">
-            <h1><img src="/mark.svg" alt="" width="36" height="36" />ParlNote</h1>
+            <h1><img src="/mark.svg" alt="" />ParlNote</h1>
             <span className="rule" />
             <Language mic={mic} locked={previewing} />
           </div>
@@ -279,7 +279,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                 }}>Fix transcript</button>
                 <button aria-pressed={reviewing} onMouseDown={e => e.preventDefault()}
                   onClick={() => { if (!reviewing) interrupted ? mic.stop() : beginReview() }}>Correct</button>
-              </div> : recording ? <span className="fix-label"><PencilLine size={16} />Fix transcript</span>
+              </div> : recording ? <span className="fix-label">Fix transcript</span>
                 : <button className="link" onClick={() => {
                     dispatch({ type: 'example' })
                     setExample(true)
@@ -290,13 +290,13 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                   {(['Original', 'Corrections'] as const).map(name =>
                     <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
                 </div>
-                <button className="secondary preview-toggle" onClick={() => {
+                <button className="secondary" onClick={() => {
                   if (duration.current) origin.current = performance.now()
                   setPreviewing(false)
                   setView('Corrections')
                 }}><PencilLine size={15} />Edit</button>
               </>
-                : hasText && <button className="primary preview-toggle" disabled={mic.busy} onClick={() => leave('preview')}>
+                : hasText && <button className="secondary" disabled={mic.busy} onClick={() => leave('preview')}>
                     <Eye size={16} />Preview
                   </button>}
             </div>
@@ -313,7 +313,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
           <footer>
             <div className="live" role="status">
               {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
-                : <><span className="dot" />{previewing ? 'Preview' : reviewing && !mic.busy ? 'Review' : mic.phase}</>}
+                : previewing ? 'Preview' : reviewing && !mic.busy ? 'Review' : mic.phase}
             </div>
             {!notice && (!listening || !mic.interim) && <span className="hint">
               {previewing ? 'Read-only. Choose Edit to make changes.'
