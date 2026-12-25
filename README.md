@@ -58,7 +58,7 @@ This needs current Chrome on macOS 15 or later, or on Windows 11. On a Mac, firs
 
 ParlNote uses the browser’s Web Speech API and does not store audio. It never shows or stores the picture that Chrome shares along with a meeting’s sound. Typed input works without speech recognition.
 
-- **On-device only** is the default. It requires local recognition support for the selected French locale. If prompted, choose **Set up & start** to download the language pack. Some devices support only short phrases.
+- **On-device only** is the default. The first recording automatically installs the selected language pack if needed and available. Wait for **Listening** before speaking.
 - **Browser service** is optional. If you select it, the browser may send audio to its speech provider for processing. This includes the audio of a shared meeting.
 
 ## Local sessions and recovery

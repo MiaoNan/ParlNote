@@ -1,3 +1,4 @@
+import { languages } from './languages'
 import { useRef, type MouseEvent, type ReactNode } from 'react'
 import { AudioLines, ChevronDown, Info, Play, Square } from 'lucide-react'
 import { time } from '../transcript/transcript'
@@ -13,15 +14,15 @@ type MicState = ReturnType<typeof useSpeech>
 const shortPhraseHint = 'Basic on-device recognition works best with short phrases.'
 
 export function Language({ mic, locked }: { mic: MicState; locked: boolean }) {
+  const selected = languages.find(item => item.code === mic.language) ?? languages[0]
   return <label className="picker language">
-    {mic.language === 'fr-FR' ? <span className="flag" aria-hidden="true" />
-      : <span className="text-lg" aria-hidden="true">🇨🇦</span>}
-    {mic.language === 'fr-FR' ? 'French (France)' : 'French (Canada)'}
+    {selected.code === 'fr-FR' ? <span className="flag" aria-hidden="true" />
+      : <span className="text-lg" aria-hidden="true">{selected.flag}</span>}
+    {selected.label}
     <ChevronDown size={15} />
-    <select aria-label="French locale" value={mic.language} disabled={locked || mic.busy || mic.phase === 'Listening'}
+    <select aria-label="Recognition language" value={mic.language} disabled={locked || mic.busy || mic.phase === 'Listening'}
       onChange={e => mic.chooseLanguage(e.target.value)}>
-      <option value="fr-FR">French (France)</option>
-      <option value="fr-CA">French (Canada)</option>
+      {languages.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
     </select>
   </label>
 }
@@ -103,8 +104,7 @@ export function Recorder({ mic, audio, locked, children }: {
       {problem.instead.map(switches)}
     </div>}
     {!locked && mic.message && <div role="alert" className="notice">
-      {mic.message}{' '}
-      {mic.needsPack && <button className="link" onClick={act(() => mic.start(true))}>Set up & start</button>}
+      {mic.message}
     </div>}
   </>
 }

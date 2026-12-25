@@ -412,7 +412,6 @@ test('one recording button at a time in every phase', async ({ page }) => {
   await page.getByRole('textbox').fill('Bonjour.')
   await expect(button).toHaveText(['Start recording'])
   await button.click()
-  await page.getByRole('button', { name: 'Set up & start' }).click()
   await expect(button).toHaveText(['Installing…'])
   await expect(button).toBeDisabled()
   await page.evaluate(() => window.proceed(true))
@@ -501,7 +500,7 @@ test('a recorded question offers Resume after navigation and new speech settings
   await recorder(page).click()
   await expect(page.locator('.review')).toHaveText('Bonjour.')
   await expect(recorder(page)).toHaveText(['Resume'])
-  await page.getByLabel('French locale').selectOption('fr-CA')
+  await page.getByLabel('Recognition language').selectOption('fr-CA')
   await expect(recorder(page)).toHaveText(['Resume'])
   await page.getByLabel('Recognition mode').selectOption('browser')
   await expect(recorder(page)).toHaveText(['Resume'])
@@ -509,7 +508,7 @@ test('a recorded question offers Resume after navigation and new speech settings
   await expect(recorder(page)).toHaveText(['Start recording'])
   await page.getByRole('button', { name: 'Previous page' }).click()
   await expect(recorder(page)).toHaveText(['Resume'])
-  await page.getByLabel('French locale').selectOption('fr-FR')
+  await page.getByLabel('Recognition language').selectOption('fr-FR')
   await page.getByLabel('Recognition mode').selectOption('local')
   await recorder(page).click()
   await expect(page.locator('.review')).toHaveCount(0)
@@ -816,9 +815,7 @@ test('a local short-phrase pack requires explicit setup before listening', async
   const field = page.getByRole('textbox')
   const top = (await field.boundingBox())!.y
   await page.getByText('Start recording').click()
-  await expect(page.getByRole('alert')).toContainText('short phrases')
   await expect(page.getByLabel('Recognition mode')).toHaveValue('local')
-  await page.getByRole('button', { name: 'Set up & start' }).click()
   await expect(page.getByText('Listening', { exact: true })).toBeVisible()
   await expect(page.locator('.basic-hint > span')).toContainText('Basic on-device')
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -860,7 +857,7 @@ test('a rejected capability check is explained and can be retried', async ({ pag
   await expect(page.getByLabel('Recognition mode')).toHaveValue('local')
   await page.getByRole('button', { name: 'Next page' }).click()
   await expect(status(page)).toHaveText('Recognition unavailable')
-  await page.getByLabel('French locale').selectOption('fr-CA')
+  await page.getByLabel('Recognition language').selectOption('fr-CA')
   await expect(status(page)).toHaveText('Ready')
   await page.getByText('Start recording').click()
   await expect(status(page)).toHaveText('Recognition unavailable')
@@ -877,16 +874,14 @@ test('a rejected capability check is explained and can be retried', async ({ pag
   await expect(alert).toHaveCount(0)
 })
 
-test('Set up & start stays after every failed setup until one succeeds', async ({ page }, info) => {
+test('Start recording retries automatic setup after a failure', async ({ page }, info) => {
   await fakeSetup(page)
   await page.evaluate(() => {
     window.setup.available = async () => 'downloadable'
     window.setup.install = async () => false
   })
   const alert = page.getByRole('alert')
-  const setup = page.getByRole('button', { name: 'Set up & start' })
-  await page.getByText('Start recording').click()
-  await expect(alert).toContainText('Set up the French language pack')
+  const setup = recorder(page)
   await setup.click()
   await expect(alert).toContainText('Language pack setup failed. Retry or type the transcript.')
   await page.screenshot({ path: info.outputPath('setup-failed.png') })
@@ -915,12 +910,14 @@ test('Set up & start stays after every failed setup until one succeeds', async (
 for (const leaves of [false, true]) {
   test(`a setup still pending after Stop${leaves ? ' and a page change' : ''} never starts the microphone`, async ({ page }) => {
     await fakeSetup(page)
-    await page.evaluate(() => { window.setup.available = async () => 'downloadable' })
-    await page.getByText('Start recording').click()
     await page.evaluate(() => {
-      window.setup.available = () => new Promise(resolve => { window.setup.settle = resolve })
+      window.setup.available = async () => 'downloadable'
+      window.setup.install = async () => {
+        window.setup.available = () => new Promise(resolve => { window.setup.settle = resolve })
+        return true
+      }
     })
-    await page.getByRole('button', { name: 'Set up & start' }).click()
+    await page.getByText('Start recording').click()
     await expect(status(page)).toHaveText('Starting')
     await page.getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(status(page)).toHaveText('Stopped')
@@ -2695,7 +2692,7 @@ test('the header keeps the name, the language and the arrows apart at each width
   await page.goto('/')
   await page.evaluate(() => document.fonts.ready)
   for (const language of ['fr-FR', 'fr-CA']) {
-    await page.getByLabel('French locale').selectOption(language)
+    await page.getByLabel('Recognition language').selectOption(language)
     for (const width of [1366, 1041, 1040, 951, 950, 890, 841, 820, 800, 781, 780, 600, 390, 375, 320]) {
       await page.setViewportSize({ width, height: 850 })
       const [name, menu, ...rest] = await page.evaluate(() => {

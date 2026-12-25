@@ -14,7 +14,7 @@ async function title(page: Page, name: string) {
 test('recovers the active page and preview after reload, undo and a new tab', async ({ page, context }) => {
   await page.goto('/')
   await title(page, 'A2 — L’été')
-  await page.getByLabel('French locale').selectOption('fr-CA')
+  await page.getByLabel('Recognition language').selectOption('fr-CA')
   await page.getByLabel('Recognition mode').selectOption('browser')
   await button(page, 'Try example').click()
   await button(page, 'Preview').click()
@@ -29,7 +29,7 @@ test('recovers the active page and preview after reload, undo and a new tab', as
   await expect(field(page)).toHaveValue('Une deuxième réponse.')
   await expect(button(page, 'Undo')).toBeDisabled()
   await expect(button(page, 'Rename session')).toHaveText('A2 — L’été')
-  await expect(page.getByLabel('French locale')).toHaveValue('fr-CA')
+  await expect(page.getByLabel('Recognition language')).toHaveValue('fr-CA')
   await expect(page.getByLabel('Recognition mode')).toHaveValue('browser')
   await button(page, 'Previous page').click()
   await expect(button(page, 'Original')).toHaveAttribute('aria-pressed', 'true')

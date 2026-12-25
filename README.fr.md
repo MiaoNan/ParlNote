@@ -58,7 +58,7 @@ Il faut une version récente de Chrome sous macOS 15 ou ultérieur, ou sous Wind
 
 ParlNote utilise l’API Web Speech du navigateur et ne conserve aucun enregistrement audio. L’image que Chrome partage avec le son d’une réunion n’est jamais affichée ni conservée. La saisie au clavier reste disponible même si la reconnaissance vocale ne fonctionne pas sur votre appareil.
 
-- **On-device only** est le mode par défaut. L’appareil doit prendre en charge la reconnaissance locale pour la variété de français choisie. Si l’application vous y invite, cliquez sur **Set up & start** pour télécharger le module linguistique. Certains appareils ne prennent en charge que les phrases courtes.
+- **On-device only** est le mode par défaut. Au premier enregistrement, le module linguistique est installé automatiquement si nécessaire et disponible. Attendez que **Listening** s’affiche avant de parler.
 - **Browser service** est facultatif. Si vous activez cette option, le navigateur peut transmettre le son à son fournisseur de services de reconnaissance vocale, y compris celui d’une réunion partagée.
 
 ## Sessions locales et reprise

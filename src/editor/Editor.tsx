@@ -49,8 +49,8 @@ export function TranscriptField({ text, update, composing }: {
   }, [text])
 
   return <div className="writing">
-    <textarea ref={input} aria-label="Transcript" lang="fr" className="manuscript"
-      defaultValue={initial.current} placeholder="Start recording or type French here…"
+    <textarea ref={input} aria-label="Transcript" className="manuscript"
+      defaultValue={initial.current} placeholder="Start recording or type here…"
       onScroll={follow}
       onCompositionStart={() => composing(true)}
       onCompositionEnd={e => {
@@ -308,8 +308,8 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
       if (e.key === 'Escape' && !e.nativeEvent.isComposing) cancel()
     }}>
     <span className="alt-label">Reformulation</span>
-    <div className="selection-preview" lang="fr">{draft.source}</div>
-    <textarea ref={input} aria-label="Reformulation text" lang="fr" spellCheck={false}
+    <div className="selection-preview">{draft.source}</div>
+    <textarea ref={input} aria-label="Reformulation text" spellCheck={false}
       defaultValue={draft.text}
       onInput={() => {
         begin()
@@ -516,7 +516,7 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
   }
 
   return <div className="writing annotated">
-    <div ref={field} className="manuscript review" role="textbox" lang="fr"
+    <div ref={field} className="manuscript review" role="textbox"
       aria-label="Transcript" aria-multiline="true" aria-readonly={locked}
       contentEditable={locked ? false : 'plaintext-only'} spellCheck={false}
       onInput={commit}
@@ -538,7 +538,7 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
         begin()
         open(next)
       }} />
-    <div className="notes" ref={layer} lang="fr"
+    <div className="notes" ref={layer}
       onWheel={e => { field.current!.scrollTop += e.deltaY }}
       onMouseDown={e => {
         if (draft && e.button === 0 && !e.ctrlKey) editAlternative(e)

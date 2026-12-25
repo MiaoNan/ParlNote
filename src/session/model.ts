@@ -1,3 +1,4 @@
+import { languages } from '../speech/languages'
 import { history, type DocumentText, type Edit, type History, type View } from '../transcript/transcript'
 import type { Processing } from '../speech/speech'
 import { sources, type Source } from '../audio/capture'
@@ -48,7 +49,7 @@ export function persist({ history, ...question }: Question): PersistedQuestion {
 
 export function newSession(language: string): PracticeSession {
   const date = new Date()
-  const title = 'French Practice — ' + date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+  const title = 'Speaking Practice — ' + date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
   return {
     schemaVersion: 1, id: crypto.randomUUID(), revision: 0, title, language,
     createdAt: date.toISOString(), updatedAt: date.toISOString(), status: 'draft',
@@ -61,11 +62,11 @@ export function summary({ questions, ...session }: PracticeSession) {
 }
 export type Summary = ReturnType<typeof summary>
 
-const locale = (v: unknown) => v === 'fr-FR' || v === 'fr-CA'
+const locale = (v: unknown) => languages.some(item => item.code === v)
 export function preferences(value: unknown): Preferences {
   const p = value as Preferences | undefined
   return {
-    language: locale(p?.language) ? p.language : defaults.language,
+    language: p && locale(p.language) ? p.language : defaults.language,
     mode: p?.mode === 'browser' ? 'browser' : 'local',
     source: sources.find(source => source === p?.source) ?? defaults.source,
   }

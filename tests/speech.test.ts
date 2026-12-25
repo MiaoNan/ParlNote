@@ -9,7 +9,7 @@ it('never starts browser recognition when local recognition is uncertain', async
     API.available.mockResolvedValueOnce(status)
     if (status === 'unavailable') API.available.mockResolvedValueOnce(status)
     await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects
-      .toBeInstanceOf(status === 'downloadable' ? PackNeeded : SpeechProblem)
+      .toBeInstanceOf(status !== 'unavailable' ? PackNeeded : SpeechProblem)
   }
   API.available.mockRejectedValueOnce(new Error('Blocked'))
   await expect(prepareSpeech('fr-FR', 'local', events(), API)).rejects.toThrow('Blocked')
@@ -45,7 +45,7 @@ it('names a next step for a blocked service and an unsupported language', async 
   service.onerror({ error: 'language-not-supported' })
   expect(callbacks.error.mock.calls).toEqual([
     [expect.stringContaining('Try the other recognition mode or type the transcript.'), 'service-not-allowed'],
-    [expect.stringContaining('Try the other French locale or recognition mode, or type the transcript.'), 'language-not-supported'],
+    [expect.stringContaining('Try another language or recognition mode, or type the transcript.'), 'language-not-supported'],
   ])
 })
 

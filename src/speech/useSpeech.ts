@@ -21,7 +21,6 @@ export function useSpeech(
   const [message, setMessage] = useState('')
   const [problem, setProblem] = useState<CaptureProblem | null>(null)
   const [warning, setWarning] = useState(initialWarning)
-  const [needsPack, setNeedsPack] = useState<Quality | null>(null)
   const [interim, setInterim] = useState('')
   const [elapsed, setElapsed] = useState(recordedMs)
   const [basic, setBasic] = useState(false)
@@ -124,11 +123,10 @@ export function useSpeech(
   function resetNotice() {
     setMessage('')
     setProblem(null)
-    setNeedsPack(null)
     setPhase('Ready')
   }
 
-  async function start(setup = false) {
+  async function start(setup?: Quality): Promise<void> {
     const id = ++generation.current
     const current = () => generation.current === id
     const kept = source !== 'microphone' && audio.holds(source)
@@ -136,8 +134,8 @@ export function useSpeech(
     heard.current = false
     setPhase(setup ? 'Installing' : 'Starting')
     try {
-      if (setup && needsPack) {
-        await installPack(language, needsPack)
+      if (setup) {
+        await installPack(language, setup)
         if (!current()) return
         setPhase('Starting')
       }
@@ -212,11 +210,12 @@ export function useSpeech(
         setProblem(err)
         return
       }
+      // Install once per click, then recheck availability before opening the audio source.
+      if (err instanceof PackNeeded && !setup) return start(err.quality)
       const denied = err instanceof DOMException && err.name === 'NotAllowedError'
       finish(denied ? 'Access denied. Check microphone and language permissions.' :
         err instanceof SpeechProblem ? err.message : 'Speech recognition could not start. Retry or type the transcript.')
       setPhase('Recognition unavailable')
-      setNeedsPack(err instanceof PackNeeded ? err.quality : setup ? needsPack : null)
     }
   }
 
@@ -245,7 +244,7 @@ export function useSpeech(
   }
 
   return {
-    language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, needsPack, basic, start, stop,
+    language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, basic, start, stop,
     dismissWarning: () => setWarning(''),
     chooseMode(next: Processing) { setMode(next); resetNotice() },
     chooseLanguage(next: string) { setLanguage(next); resetNotice() },

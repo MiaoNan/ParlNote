@@ -1,3 +1,4 @@
+import { languageName } from './speech/languages'
 import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { AudioLines, BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FilePlus, PencilLine, Redo2, Undo2, X } from 'lucide-react'
@@ -264,8 +265,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
           </button>
         </Recorder>
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
-        <section className="sheet" aria-label="French transcript">
-          <div className="sheet-heading">
+        <section className="sheet" aria-label="Transcript workspace" lang={mic.language}>
+          <div className="sheet-heading" lang="en">
             <div className="flex items-center gap-3">
               <h2>Transcript</h2>
               {example && !previewing && <button className="example" aria-label="Clear example"
@@ -310,13 +311,15 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                 begin={() => { origin.current ??= performance.now() }}
                 reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />
             : <TranscriptField text={doc.text} update={update} composing={composing} />}
-          <footer>
+          <footer lang="en">
             <div className="live" role="status">
-              {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang="fr">{mic.interim || '…'}</span></>
+              {listening ? <><AudioLines size={19} /><strong>Listening</strong><span lang={mic.language}>{mic.interim || '…'}</span></>
                 : previewing ? 'Preview' : reviewing && !mic.busy ? 'Review' : mic.phase}
             </div>
             {!notice && (!listening || !mic.interim) && <span className="hint">
-              {previewing ? 'Read-only. Choose Edit to make changes.'
+              {mic.phase === 'Installing' ? `Installing the ${languageName(mic.language)} language pack. Please keep this tab open.`
+                : mic.phase === 'Starting' && mic.mode === 'local' ? `Preparing ${languageName(mic.language)} recognition. First use may take a moment.`
+                : previewing ? 'Read-only. Choose Edit to make changes.'
                 : reviewing ? 'Edit in place to correct. Select text and type to reformulate.'
                 : doc.edits.length ? 'Changing marked text clears the affected edit. Undo restores it.'
                 : recording ? 'Edits fix the transcript. Stop to review.'
@@ -327,7 +330,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
         </section>
       </main>
     </div>
-    <Export pages={questions.map((q, i) => i === index ? { doc, duration: elapsed }
+    <Export language={mic.language} pages={questions.map((q, i) => i === index ? { doc, duration: elapsed }
       : { doc: q.history.doc, duration: () => q.duration })} />
   </>
 }

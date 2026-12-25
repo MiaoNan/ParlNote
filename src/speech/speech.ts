@@ -1,3 +1,4 @@
+import { languageName } from './languages'
 export type Processing = 'local' | 'browser'
 type Pack = 'available' | 'downloadable' | 'downloading' | 'unavailable'
 export type Quality = 'dictation' | 'command'
@@ -69,10 +70,8 @@ export async function installPack(lang: string, quality: Quality) {
 }
 
 export class PackNeeded extends SpeechProblem {
-  constructor(readonly quality: Quality) {
-    super(quality === 'command'
-      ? 'Only basic on-device recognition is available. Set up the French pack for short phrases. A download may be required.'
-      : 'Set up the French language pack to use on-device recognition. This may require a download.')
+  constructor(readonly quality: Quality, lang: string) {
+    super(`The ${languageName(lang)} language pack is not ready. Try recording again shortly.`)
   }
 }
 
@@ -90,7 +89,7 @@ const errors: Record<string, string> = {
   'audio-capture': 'No microphone available. Check your input device and retry.',
   'network': 'Speech service connection lost. Check your network and retry.',
   'no-speech': 'No speech detected. Continue when you’re ready.',
-  'language-not-supported': 'This language is unavailable for the selected recognition mode. Try the other French locale or recognition mode, or type the transcript.',
+  'language-not-supported': 'This language is unavailable for the selected recognition mode. Try another language or recognition mode, or type the transcript.',
   'aborted': 'Recognition was interrupted. Continue when you’re ready.',
 }
 const sharedErrors: Record<string, string> = {
@@ -118,13 +117,13 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
     const unsupported = 'On-device recognition is unavailable. Add text manually or select Browser service.'
     if (!('processLocally' in mic) || !API.available) throw new SpeechProblem(unsupported)
     let status = await API.available(options(lang, quality))
-    // Some Chrome builds offer only the short-phrase pack for French.
+    // Some Chrome builds offer only the short-phrase pack for some languages.
     if (status === 'unavailable') {
       quality = 'command'
       status = await API.available(options(lang, quality))
     }
-    if (status === 'downloadable' && API.install) {
-      throw new PackNeeded(quality)
+    if ((status === 'downloadable' || status === 'downloading') && API.install) {
+      throw new PackNeeded(quality, lang)
     }
     if (status === 'downloading') throw new SpeechProblem('The language pack is downloading. Try again shortly.')
     if (status !== 'available') throw new SpeechProblem(unsupported)
