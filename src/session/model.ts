@@ -9,6 +9,8 @@ export const defaults: Preferences = { language: 'fr-FR', mode: 'local', source:
 export type PersistedQuestion = {
   id: string
   doc: DocumentText
+  prompt?: string
+  promptCollapsed?: boolean
   view: View
   review: boolean
   previewing: boolean
@@ -105,8 +107,10 @@ export function validSession(value: unknown): value is PracticeSession {
   const ids = new Set<string>()
   for (const q of s.questions) {
     if (!q || !identifier(q.id) || ids.has(q.id) || !validDocument(q.doc)
+      || (q.prompt !== undefined && typeof q.prompt !== 'string')
+      || (q.promptCollapsed !== undefined && typeof q.promptCollapsed !== 'boolean')
       || !positive(q.duration) || !positive(q.recorded) || typeof q.warning !== 'string'
-      || !['Original', 'Corrections'].includes(q.view)
+      || !['Original', 'Corrections', 'Markup'].includes(q.view)
       || ![q.review, q.previewing, q.example].every(v => typeof v === 'boolean')) return false
     ids.add(q.id)
   }

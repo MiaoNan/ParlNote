@@ -6,14 +6,23 @@
   .print-question h2 { font-size: 12pt; font-weight: 655; letter-spacing: -.6px; margin: 16pt 0 6pt; break-after: avoid; }
   .print-only h1 { font-size: 19pt; font-weight: 730; letter-spacing: -.95px; margin-bottom: 6pt; }
   .legend { margin: 10pt 0 18pt; }
-  .print-only section { display: grid; grid-template-columns: 46pt minmax(0,1fr); border-top: .6pt solid #ddd; padding: 10pt 0; break-inside: avoid; }
-  .print-only section > div { grid-column: 2; }
-  .print-question:not(:has(time)) section { display: block; }
-  .print-only .sentence { white-space: pre-line; }
-  .print-only time { font-size: 9pt; font-variant-numeric: tabular-nums; padding-top: 3pt; }
-  .print-only .sentence, .clean span { font-size: 12pt; line-height: 1.55; }
-  .print-only .alternative { display: block; }
-  .print-only .alt-label, .clean b { display: inline; font: 620 9pt Inter, sans-serif; margin-right: 5pt; }
-  .print-only .alt-label svg { display: none; }
-  .clean { margin-top: 4pt; }
+  .print-only h3 { font: 620 9pt Inter, sans-serif; color: #50566b; margin: 9pt 0 4pt; break-after: avoid; }
+  .print-only .sentence { font-size: 12pt; line-height: 1.65; white-space: pre-wrap; orphans: 2; widows: 2; }
+  .print-only del + ins { margin-left: .23em; }
+  .print-only .alternative {
+    display: block; width: fit-content; max-width: 100%; position: relative;
+    margin: 2pt 0 5pt; padding: 2pt 6pt 2pt 1.5em; border-radius: 5pt;
+    background: var(--rewrite-bg); color: var(--rewrite); font: 500 12pt/1.4 "Source Serif", Georgia, serif;
+    break-before: avoid; break-inside: avoid; overflow-wrap: anywhere;
+  }
+  .print-only .alternative::before { content: "↳"; position: absolute; left: .45em; top: 2pt; font-family: system-ui, sans-serif; }
+  .print-only .legend .alternative { display: inline-block; margin: 0; font-size: 10pt; }
+  .print-only .clean { margin-top: 12pt; }
+  .print-only .clean h3 { color: var(--accent); }
+}
+@media print {
+  .print-prompt {
+    white-space: pre-wrap; overflow-wrap: anywhere; font: 500 12pt/1.5 "Source Serif", Georgia, serif;
+    padding: 8pt 10pt; background: #f8f8fc; border-left: 2pt solid var(--accent); break-after: avoid;
+  }
 }

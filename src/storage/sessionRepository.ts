@@ -2,6 +2,8 @@ import { database, type Schema } from './database'
 import { defaults, preferences, summary, validSession, type PracticeSession, type Preferences } from '../session/model'
 import type { IDBPTransaction } from 'idb'
 
+export type Removal = Pick<PracticeSession, 'id' | 'revision'>
+
 export class Conflict extends Error {}
 export class InvalidSession extends Error {}
 
@@ -130,18 +132,40 @@ export class SessionRepository {
     })
   }
 
-  async remove(id: string, revision: number) {
-    if (this.temporary) {
-      checked(this.temporary.get(id), revision)
-      this.temporary.delete(id)
-      return
-    }
+  async clearAll() {
+    if (this.temporary) return this.temporary.clear()
     await write(async tx => {
+      await tx.objectStore('sessions').clear()
+      await tx.objectStore('settings').delete('active')
+    })
+  }
+
+  remove(id: string, revision: number) {
+    return this.removeMany([{ id, revision }])
+  }
+
+  // Validate every selected revision and any destination before committing the batch.
+  async removeMany(rows: Removal[], open?: string) {
+    if (this.temporary) {
+      const target = open ? this.temporary.get(open) : undefined
+      if (open && !target) throw new InvalidSession()
+      for (const row of rows) checked(this.temporary.get(row.id), row.revision)
+      for (const row of rows) this.temporary.delete(row.id)
+      return target
+    }
+    return write(async tx => {
       const store = tx.objectStore('sessions')
-      checked(await store.get(id), revision)
-      await store.delete(id)
+      const target = open ? await store.get(open) : undefined
+      if (open && !validSession(target)) throw new InvalidSession()
+      for (const row of rows) {
+        checked(await store.get(row.id), row.revision)
+        await store.delete(row.id)
+      }
       const settings = tx.objectStore('settings')
-      if (await settings.get('active') === id) await settings.delete('active')
+      const active = await settings.get('active')
+      if (open) await settings.put(open, 'active')
+      else if (rows.some(row => row.id === active)) await settings.delete('active')
+      return target
     })
   }
 }

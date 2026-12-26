@@ -17,6 +17,7 @@ export function useSpeech(
   const [language, setLanguage] = useState(settings.language)
   const [mode, setMode] = useState(settings.mode)
   const [source, setSource] = useState(settings.source)
+  const [canResume, setCanResume] = useState(recordedMs > 0)
   const [phase, setPhase] = useState<Phase>(settings.unavailable ? 'Recognition unavailable' : 'Ready')
   const [message, setMessage] = useState('')
   const [problem, setProblem] = useState<CaptureProblem | null>(null)
@@ -143,6 +144,7 @@ export function useSpeech(
         started() {
           if (!current() || stopping.current) return
           since.current = performance.now()
+          setCanResume(true)
           heard.current = true
           setWarning('')
           setPhase('Listening')
@@ -220,6 +222,7 @@ export function useSpeech(
   }
 
   function stop() {
+    if (stopping.current) return
     stopping.current = true
     freezeTimer()
     const run = active.current
@@ -231,7 +234,10 @@ export function useSpeech(
   }
 
   function chooseSource(to: Source) {
-    if (to !== source) audio.release()
+    if (to !== source) {
+      setCanResume(false)
+      audio.release()
+    }
     setSource(to)
     resetNotice()
   }
@@ -244,6 +250,8 @@ export function useSpeech(
   }
 
   return {
+    canResume: canResume && (source === 'microphone' || audio.holds(source)),
+    phaseLabel: phase === 'Stopping' ? 'Pausing' : phase === 'Stopped' ? 'Paused' : phase,
     language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, basic, start, stop,
     dismissWarning: () => setWarning(''),
     chooseMode(next: Processing) { setMode(next); resetNotice() },

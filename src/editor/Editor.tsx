@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
-import { markSources, movesWithText, moveWithText, positionNotes, scrollNotes } from './annotations'
-import { compare } from '../comparison/compare'
-import { blank } from '../comparison/PassageText'
-import { correctedText, draftOf, draftOver, passages, type DocumentText, type Draft, type Edit, type Span, type View } from '../transcript/transcript'
+import { movesWithText, moveWithText, positionNotes } from './annotations'
+import { annotatedText } from '../comparison/PassageText'
+import { changedRange, correctedText, draftOf, draftOver, finalText, type DocumentText, type Draft, type Edit, type Span, type View } from '../transcript/transcript'
 
 export function TranscriptField({ text, update, composing }: {
   text: string
@@ -12,7 +11,28 @@ export function TranscriptField({ text, update, composing }: {
   composing: (active: boolean) => void
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
-  const initial = useRef(text)
+  // A textarea has no paragraph styles. Only its displayed value doubles breaks.
+  const display = text.replaceAll('\n', '\n\n')
+  const initial = useRef(display)
+
+  function commitInput(el: HTMLTextAreaElement) {
+    const value = el.value
+    if (value === display) return
+    const { start, end, delta } = changedRange(display, value, el.selectionEnd)
+    const inserted = value.slice(start, end + delta)
+    // Removing either half of a displayed break removes the whole paragraph break.
+    const prefix = display.slice(0, start).replace(/\n\n|\n/g, part =>
+      part.length === 2 || start === end ? '\n' : '')
+    const suffix = display.slice(end).replace(/\n\n|\n/g, part => part.length === 2 ? '\n' : '')
+    const next = prefix + inserted + suffix
+    const shown = next.replaceAll('\n', '\n\n')
+    if (shown !== value) {
+      const caret = (prefix + inserted).replaceAll('\n', '\n\n').length
+      el.setRangeText(shown, 0, value.length, 'preserve')
+      el.setSelectionRange(caret, caret)
+    }
+    update(next, prefix.length + inserted.length)
+  }
   const [away, setAway] = useState(false)
 
   function follow() {
@@ -29,38 +49,44 @@ export function TranscriptField({ text, update, composing }: {
   useLayoutEffect(() => {
     const el = input.current!
     const previous = el.value
-    if (text === previous) return follow()
+    if (display === previous) return follow()
     const { selectionStart, selectionEnd, selectionDirection, scrollTop } = el
     const atBottom = el.scrollHeight - el.clientHeight - scrollTop < 24
     const reading = document.activeElement === el && (selectionStart !== selectionEnd || selectionEnd < previous.length)
-    if (text.startsWith(previous)) {
+    if (display.startsWith(previous)) {
       // Change only the tail, without assigning .value over the teacher's selection.
-      el.setRangeText(text.slice(previous.length), previous.length, previous.length, 'preserve')
+      el.setRangeText(display.slice(previous.length), previous.length, previous.length, 'preserve')
       if (document.activeElement === el) el.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
-      else el.setSelectionRange(text.length, text.length)
+      else el.setSelectionRange(display.length, display.length)
       el.scrollTop = atBottom && !reading ? el.scrollHeight : scrollTop
     } else {
-      // A teacher undo/redo can replace text anywhere.
-      el.value = text
+      // A teacher undo/redo can replace display anywhere.
+      el.value = display
       el.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
       el.scrollTop = scrollTop
     }
     follow()
-  }, [text])
+  }, [display])
 
   return <div className="writing">
     <textarea ref={input} aria-label="Transcript" className="manuscript"
       defaultValue={initial.current} placeholder="Start recording or type here…"
+      onCopy={e => {
+        const { value, selectionStart, selectionEnd } = e.currentTarget
+        if (selectionStart === selectionEnd) return
+        e.preventDefault()
+        e.clipboardData.setData('text/plain', value.slice(selectionStart, selectionEnd).replaceAll('\n\n', '\n'))
+      }}
       onScroll={follow}
       onCompositionStart={() => composing(true)}
       onCompositionEnd={e => {
-        update(e.currentTarget.value, e.currentTarget.selectionEnd)
+        commitInput(e.currentTarget)
         composing(false)
       }}
       // React's onChange misses an edit that returns to the text from before setRangeText.
       onInput={e => {
         // Dropped or restored words stay selected. The hint is where new text ends.
-        if (!(e.nativeEvent as InputEvent).isComposing) update(e.currentTarget.value, e.currentTarget.selectionEnd)
+        if (!(e.nativeEvent as InputEvent).isComposing) commitInput(e.currentTarget)
       }} />
     {away && <button className="secondary jump" onClick={() => {
       const el = input.current!
@@ -118,48 +144,6 @@ function locate(root: HTMLElement, position: number, opening = false): [Node, nu
 
 function placeCaret(root: HTMLElement, position: number) {
   window.getSelection()?.collapse(...locate(root, position))
-}
-
-function mark(tag: string, text: string, fixed = false) {
-  const node = document.createElement(tag)
-  node.textContent = text
-  if (fixed) {
-    node.dataset.static = ''
-    node.contentEditable = 'false'
-  }
-  return node
-}
-
-function draw(root: HTMLElement, doc: DocumentText, view: View, notes: Edit[]) {
-  if (view === 'Original') {
-    root.textContent = doc.text
-    return
-  }
-  const body = document.createDocumentFragment()
-  for (const passage of passages(doc)) {
-    for (const { start, end, edit } of passage.pieces) {
-      const original = doc.text.slice(start, end)
-      if (!edit) {
-        body.append(original)
-      } else {
-        for (const part of compare(original, edit.text)) {
-          if (!part.added && !part.removed) body.append(part.value)
-          else {
-            const node = mark(part.added ? 'ins' : 'del', part.value, part.removed)
-            node.className = blank(part.value)
-            body.append(node)
-          }
-        }
-      }
-    }
-    // The line after a final line break shows only if something is on it.
-    const last = body.lastChild
-    if (passage.end === doc.text.length && last?.nodeName !== 'DEL' && last?.textContent?.endsWith('\n')) {
-      body.append(document.createElement('br'))
-    }
-  }
-  markSources(body, notes)
-  root.replaceChildren(body)
 }
 
 // Wording put back as it was returns with the accents it was stored with. One
@@ -224,9 +208,10 @@ function dropRepeats() {
 }
 
 // Floats over the page, so opening it never moves the transcript.
-function Reformulation({ draft, field, input, begin, close, cancel }: {
+function Reformulation({ draft, field, surface, input, begin, close, cancel }: {
   draft: Draft
   field: React.RefObject<HTMLDivElement | null>
+  surface: React.RefObject<HTMLDivElement | null>
   input: React.RefObject<HTMLTextAreaElement | null>
   begin: () => void
   close: (next?: EventTarget | null) => void
@@ -242,7 +227,7 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
   }
 
   function place() {
-    const el = panel.current!, text = field.current!, gap = 8
+    const el = panel.current!, text = surface.current!, gap = 8
     const { clientWidth, clientHeight } = document.documentElement
     const { offsetHeight: height } = el, { scrollTop } = text
     const area = text.getBoundingClientRect()
@@ -266,7 +251,7 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
   }
 
   function scrolled(event: Event) {
-    if (event.target !== field.current || !movesWithText(panel.current!)) place()
+    if (event.target !== surface.current || !movesWithText(panel.current!)) place()
   }
 
   useLayoutEffect(() => {
@@ -277,6 +262,7 @@ function Reformulation({ draft, field, input, begin, close, cancel }: {
     CSS.highlights.set('reformulating', new Highlight(sourceRange()))
     // A notice above the transcript moves it by making it shorter.
     const resized = new ResizeObserver(place)
+    resized.observe(surface.current!)
     resized.observe(field.current!)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', scrolled, true)
@@ -334,9 +320,11 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
   begin: () => void
   reformulate: (range: Span, text: string) => void
 }) {
+  const surface = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
-  const notes = view === 'Original' ? [] : doc.edits.filter(edit => edit.intent === 'Reformulate')
+  const cleanPreview = previewing && view !== 'Markup'
+  const notes = cleanPreview ? [] : doc.edits.filter(edit => edit.intent === 'Reformulate')
   const composing = useRef(false)
   const composedOver = useRef<Span | null>(null)
   const selecting = useRef(false)
@@ -345,9 +333,10 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
   const discarded = useRef(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [pressed, setPressed] = useState(false)
-  const locked = previewing || view === 'Original'
+  const locked = previewing
 
   useLayoutEffect(() => {
+    if (locked) return
     const el = field.current!
     function beforeInput(event: InputEvent) {
       protectMarkers(event)
@@ -373,7 +362,7 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
       el.removeEventListener('beforeinput', beforeInput)
       document.removeEventListener('selectionchange', noteSelection)
     }
-  }, [doc])
+  }, [doc, locked])
 
   // Whatever closes the window saves it, even recording taking over the review.
   useLayoutEffect(() => {
@@ -389,15 +378,17 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
     const caret = typed.current
       ? settle(typed.current, correctedText(doc)) : caretOffset(el)
     typed.current = null
-    const top = el.scrollTop
+    const viewport = surface.current!
+    const top = viewport.scrollTop
     redraw()
     if (!locked && caret !== null && document.activeElement === el) placeCaret(el, caret)
-    el.scrollTop = top
-    scrollNotes(el, layer.current!)
+    viewport.scrollTop = top
   }, [doc, view, locked, pressed])
 
   function redraw() {
-    draw(field.current!, doc, view, notes)
+    const root = field.current!
+    if (cleanPreview) root.textContent = finalText(doc).replaceAll('\n', '\n\n')
+    else root.replaceChildren(annotatedText(doc, notes))
     positionNotes(field.current!, layer.current!)
   }
 
@@ -456,7 +447,7 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
     if (value === previous) return placeCaret(el, caret)
     typed.current = { value, caret }
     flushSync(() => update(value, caret))
-    if (end === previous.length) el.scrollTop = el.scrollHeight
+    if (end === previous.length) surface.current!.scrollTop = surface.current!.scrollHeight
   }
 
   function commit() {
@@ -516,54 +507,55 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
   }
 
   return <div className="writing annotated">
-    <div ref={field} className="manuscript review" role="textbox"
-      aria-label="Transcript" aria-multiline="true" aria-readonly={locked}
-      contentEditable={locked ? false : 'plaintext-only'} spellCheck={false}
-      onInput={commit}
-      onMouseDown={press}
-      onScroll={e => scrollNotes(e.currentTarget, layer.current!)}
-      onKeyDown={noteSelection}
-      onCompositionStart={() => {
-        composing.current = true
-        composedOver.current = chosenSpan()
-      }}
-      onCompositionEnd={e => {
-        composing.current = false
-        const selection = composedOver.current
-        const next = selection && draftOver(doc, selection, e.data)
-        if (!next) return commit()
-        // The composition can't be cancelled, so put back what it replaced.
-        redraw()
-        if (!e.data) return placeCaret(field.current!, selection.end)
-        begin()
-        open(next)
-      }} />
-    <div className="notes" ref={layer}
-      onWheel={e => { field.current!.scrollTop += e.deltaY }}
-      onMouseDown={e => {
-        if (draft && e.button === 0 && !e.ctrlKey) editAlternative(e)
-        else if (draft) close()
-      }}
-      onClick={e => {
-        // Switching directly between two notes was already handled on press.
-        if (!draft || !e.detail) editAlternative(e)
-      }}
-      onKeyDown={e => {
-        if (e.key === 'Enter' || e.key === ' ') editAlternative(e)
-      }}>
-      {notes.map(note => <span className="alternative" data-start={note.start} key={note.start}
-        data-editing={draft && note.start >= draft.range.start && note.start < draft.range.end || undefined}
-        role={locked ? undefined : 'button'} tabIndex={locked || draft ? undefined : 0}
-        title={locked ? undefined : 'Edit reformulation'}
-        onFocus={event => {
-          const el = field.current!, area = el.getBoundingClientRect()
-          const rect = event.currentTarget.getBoundingClientRect()
-          if (rect.top < area.top) el.scrollTop += rect.top - area.top - 42
-          else if (rect.bottom > area.bottom) el.scrollTop += rect.bottom - area.bottom + 8
+    {/* One native scroll surface keeps annotations aligned even during elastic overscroll. */}
+    <div className="review-surface" ref={surface}>
+      <div ref={field} className="manuscript review" role="textbox"
+        aria-label="Transcript" aria-multiline="true" aria-readonly={locked}
+        contentEditable={locked ? false : 'plaintext-only'} spellCheck={false}
+        onInput={commit}
+        onMouseDown={press}
+        onKeyDown={noteSelection}
+        onCompositionStart={() => {
+          composing.current = true
+          composedOver.current = chosenSpan()
+        }}
+        onCompositionEnd={e => {
+          composing.current = false
+          const selection = composedOver.current
+          const next = selection && draftOver(doc, selection, e.data)
+          if (!next) return commit()
+          // The composition can't be cancelled, so put back what it replaced.
+          redraw()
+          if (!e.data) return placeCaret(field.current!, selection.end)
+          begin()
+          open(next)
+        }} />
+      <div className="notes" ref={layer}
+        onMouseDown={e => {
+          if (draft && e.button === 0 && !e.ctrlKey) editAlternative(e)
+          else if (draft) close()
+        }}
+        onClick={e => {
+          // Switching directly between two notes was already handled on press.
+          if (!draft || !e.detail) editAlternative(e)
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') editAlternative(e)
         }}>
-        <span className="rewritten">{note.text}</span>
-      </span>)}
+        {notes.map(note => <span className="alternative" data-start={note.start} key={note.start}
+          data-editing={draft && note.start >= draft.range.start && note.start < draft.range.end || undefined}
+          role={locked ? undefined : 'button'} tabIndex={locked || draft ? undefined : 0}
+          title={locked ? undefined : 'Edit reformulation'}
+          onFocus={event => {
+            const el = surface.current!, area = el.getBoundingClientRect()
+            const rect = event.currentTarget.getBoundingClientRect()
+            if (rect.top < area.top) el.scrollTop += rect.top - area.top - 42
+            else if (rect.bottom > area.bottom) el.scrollTop += rect.bottom - area.bottom + 8
+          }}>
+          <span className="rewritten">{note.text}</span>
+        </span>)}
+      </div>
     </div>
-    {draft && <Reformulation draft={draft} field={field} input={input} begin={begin} close={close} cancel={cancel} />}
+    {draft && <Reformulation draft={draft} field={field} surface={surface} input={input} begin={begin} close={close} cancel={cancel} />}
   </div>
 }

@@ -34,7 +34,11 @@ export function markSources(body: DocumentFragment, notes: Edit[]) {
   let offset = 0, i = 0
   for (let node = walker.nextNode(); node && i < notes.length;) {
     const next = walker.nextNode()
-    if (!node.parentElement?.closest('[data-static]')) {
+    const removed = node.parentElement?.closest('del[data-static]')
+    if (removed) {
+      // Deletions share the following text's offset without consuming it.
+      if (notes[i].start <= offset && offset < notes[i].end) removed.classList.add('rewrite-removed')
+    } else if (!node.parentElement?.closest('[data-static]')) {
       const value = node.textContent!
       const end = offset + value.length
       if (notes[i].start < end) {
@@ -115,15 +119,10 @@ export function positionNotes(field: HTMLElement, layer: HTMLElement) {
   // Extra spacing on earlier lines has now moved the later anchors.
   const tops = positions.map(({ last, gap }) => {
     const lines = last.getClientRects()
-    return lines[lines.length - 1].bottom - area.top + field.scrollTop + 2 + gap
+    return lines[lines.length - 1].bottom - area.top + 2 + gap
   })
   positions.forEach(({ note, start }, i) => {
     note.style.left = start + 'px'
     note.style.top = tops[i] + 'px'
   })
-  moveWithText(layer, field, scroll => -scroll)
-}
-
-export function scrollNotes(field: HTMLElement, layer: HTMLElement) {
-  if (!movesWithText(layer)) layer.style.transform = 'translateY(' + -field.scrollTop + 'px)'
 }

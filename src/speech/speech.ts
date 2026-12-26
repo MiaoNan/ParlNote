@@ -1,4 +1,5 @@
 import { languageName } from './languages'
+import { speechFilter } from './filter'
 export type Processing = 'local' | 'browser'
 type Pack = 'available' | 'downloadable' | 'downloading' | 'unavailable'
 export type Quality = 'dictation' | 'command'
@@ -10,6 +11,7 @@ interface Recognition {
   lang: string
   continuous: boolean
   interimResults: boolean
+  unspokenPunctuation?: boolean
   processLocally?: boolean
   onstart: () => void
   onend: () => void
@@ -109,8 +111,10 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
   if (!API) throw new SpeechProblem('Speech recognition is unavailable. Try desktop Chrome or add text manually.')
   const mic = new API()
   mic.lang = lang
+  const filter = speechFilter(lang)
   mic.continuous = true
   mic.interimResults = true
+  if ('unspokenPunctuation' in mic) mic.unspokenPunctuation = true
   let quality: Quality = 'dictation'
 
   if (mode === 'local') {
@@ -210,13 +214,14 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
       if (!results[i].isFinal || emitted.has(i)) continue
       emitted.add(i)
       finished = true
-      const text = results[i][0].transcript
-      if (text.trim()) events.final(text)
+      const text = filter(results[i][0].transcript)
+      if (text) events.final(text)
     }
     // The browser may revise or remove any part of the interim tail.
     const pending = []
     for (let i = results.length - 1; i >= 0 && !results[i].isFinal; i--) {
-      pending.unshift(results[i][0].transcript.trim())
+      const text = filter(results[i][0].transcript)
+      if (text) pending.unshift(text)
     }
     heard = true
     guess = pending.join(' ')

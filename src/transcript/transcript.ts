@@ -1,6 +1,7 @@
+import { examples } from './examples'
 import { plain } from '../comparison/compare'
 
-export type View = 'Original' | 'Corrections'
+export type View = 'Original' | 'Corrections' | 'Markup'
 type Intent = 'Correct' | 'Reformulate'
 export type Span = { start: number; end: number }
 // Corrections refer to the verified transcript. Reformulations refer to the
@@ -76,14 +77,23 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
   return moveAlternatives(doc, { text, edits, speech, removed }, caret + offset, true)
 }
 
-export function correctedText(doc: DocumentText) {
+function applyEdits(text: string, edits: Edit[], intent: Intent) {
   let cursor = 0, result = ''
-  for (const edit of doc.edits) {
-    if (edit.intent !== 'Correct') continue
-    result += doc.text.slice(cursor, edit.start) + edit.text
+  for (const edit of edits) {
+    if (edit.intent !== intent) continue
+    result += text.slice(cursor, edit.start) + edit.text
     cursor = edit.end
   }
-  return result + doc.text.slice(cursor)
+  return result + text.slice(cursor)
+}
+
+export function correctedText(doc: DocumentText) {
+  return applyEdits(doc.text, doc.edits, 'Correct')
+}
+
+// Reformulation offsets refer to the corrected wording.
+export function finalText(doc: DocumentText) {
+  return applyEdits(correctedText(doc), doc.edits, 'Reformulate')
 }
 
 // Track the same selection through changes to the corrected text. At either
@@ -108,7 +118,7 @@ function moveAlternatives(doc: DocumentText, next: DocumentText, caret?: number,
   return { ...next, edits }
 }
 
-function changedRange(old: string, text: string, caret = text.length) {
+export function changedRange(old: string, text: string, caret = text.length) {
   const delta = text.length - old.length
   let start = 0
   while (start < Math.min(old.length, caret - Math.max(delta, 0)) && old[start] === text[start]) start++
@@ -135,16 +145,12 @@ export function annotate(doc: DocumentText, range: Span, intent: Intent, text: s
   return intent === 'Correct' ? moveAlternatives(doc, next, caret) : next
 }
 
-export function exampleDocument() {
-  let doc = documentText("Le week-end dernier, je suis allé à Lyon avec des amis. Samedi matin, j'ai allé au marché du quartier. J'ai acheté beaucoup fruits et du fromage.\n\nEnsuite, on a pique-niqué au bord du Rhône. Le soir, on est allés à le cinéma. J'ai beaucoup aimé le film.")
-  function mark(original: string, replacement: string, intent: Intent = 'Correct') {
+export function exampleDocument(example = examples[0]) {
+  let doc = documentText(example.answer)
+  for (const [original, replacement, intent = 'Correct'] of example.marks) {
     const start = (intent === 'Correct' ? doc.text : correctedText(doc)).indexOf(original)
     doc = annotate(doc, { start, end: start + original.length }, intent, replacement)
   }
-  mark("Samedi matin, j'ai allé au marché du quartier.", 'Samedi matin, je suis allé au marché du quartier.')
-  mark("J'ai acheté beaucoup fruits et du fromage.", "J'ai acheté beaucoup de fruits et du fromage.")
-  mark('Le soir, on est allés à le cinéma.', 'Le soir, on est allés au cinéma.')
-  mark("J'ai beaucoup aimé le film.", "Le film m'a beaucoup plu.", 'Reformulate')
   return doc
 }
 
@@ -270,13 +276,16 @@ export function handout(doc: DocumentText) {
     || p.pieces.some(piece => piece.edit) || doc.text.slice(p.start, p.end).trim())
 }
 
-export type History = { doc: DocumentText; past: DocumentText[]; future: DocumentText[]; dismissed: Edit[] }
+type Revision = { doc: DocumentText; prompt?: string; example?: boolean }
+export type History = Revision & { past: Revision[]; future: Revision[]; dismissed: Edit[] }
 export type Action =
+  | { type: 'prompt'; text: string }
   | { type: 'speech'; result: Final }
   | { type: 'fix'; text: string; caret?: number }
   | { type: 'teach'; text: string; caret: number }
   | { type: 'reformulate'; range: Span; text: string }
-  | { type: 'undo' | 'redo' | 'example' | 'clear' | 'dismiss' }
+  | { type: 'example'; sample?: typeof examples[number] }
+  | { type: 'undo' | 'redo' | 'clear' | 'dismiss' }
 
 export function history(doc = documentText()): History {
   return { doc, past: [], future: [], dismissed: [] }
@@ -290,31 +299,37 @@ function restore(snapshot: DocumentText, current: DocumentText) {
 
 export function transcript(state: History, action: Action): History {
   const { doc, past, future, dismissed } = state
-  if (action.type === 'speech') return { ...state, doc: append(doc, action.result) }
+  if (action.type === 'speech') return { ...state, example: false, doc: append(doc, action.result) }
   if (action.type === 'dismiss') return { ...state, dismissed: doc.removed }
-  if (action.type === 'undo') {
-    const last = past.at(-1)
+  const before = { doc, prompt: state.prompt, example: state.example }
+  if (action.type === 'undo' || action.type === 'redo') {
+    const undo = action.type === 'undo'
+    const last = (undo ? past : future).at(-1)
     if (!last) return state
     return {
-      doc: restore(last, doc), past: past.slice(0, -1), future: [...future, doc],
-      // Redo can remove the restored feedback again, which needs a new notice.
-      dismissed: dismissed.filter(edit => last.removed.includes(edit)),
+      ...last, doc: restore(last.doc, doc),
+      example: last.example && last.doc.speech.length === doc.speech.length,
+      past: undo ? past.slice(0, -1) : [...past, before],
+      future: undo ? [...future, before] : future.slice(0, -1),
+      dismissed: undo ? dismissed.filter(edit => last.doc.removed.includes(edit)) : dismissed,
     }
   }
-  if (action.type === 'redo') {
-    const last = future.at(-1)
-    if (!last) return state
-    return { ...state, doc: restore(last, doc), past: [...past, doc], future: future.slice(0, -1) }
+  if (action.type === 'prompt') {
+    if (action.text === (state.prompt ?? '')) return state
+    return { ...state, prompt: action.text, past: [...past.slice(-99), before], future: [] }
   }
+  const sample = action.type === 'example' ? action.sample ?? examples[0] : undefined
   const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
     : action.type === 'teach' ? teach(doc, action.text, action.caret)
     : action.type === 'reformulate' ? annotate(doc, action.range, 'Reformulate', action.text)
     // Clearing the example is a request, so its feedback doesn't count as removed.
     : action.type === 'clear' ? { ...fix(doc, ''), removed: doc.removed }
     // restore() counts the speech records, so keep them without any words.
-    : { ...exampleDocument(), speech: doc.speech.map(item => ({ ...item, start: 0, end: 0 })), removed: doc.removed }
+    : { ...exampleDocument(sample), speech: doc.speech.map(item => ({ ...item, start: 0, end: 0 })), removed: doc.removed }
   if (next === doc) return state
-  return { ...state, doc: next, past: [...past.slice(-99), doc], future: [] }
+  const prompt = sample ? sample.prompt : action.type === 'clear' ? '' : state.prompt
+  const example = action.type === 'example' || (action.type !== 'clear' && action.type !== 'fix' && state.example)
+  return { ...state, doc: next, prompt, example, past: [...past.slice(-99), before], future: [] }
 }
 
 // Each document carries what fixes have removed from it, so Undo and Redo
@@ -328,7 +343,7 @@ export function removalNotice({ doc, past, dismissed }: History) {
   if (corrections) names.push(corrections > 1 ? corrections + ' corrections' : 'a correction')
   if (alternatives) names.push(alternatives > 1 ? alternatives + ' alternatives' : 'an alternative')
   // Every keystroke is an undo step, so a long fix can outlast the history.
-  const oldest = past[0] ?? doc
+  const oldest = past[0]?.doc ?? doc
   const lost = removed.some(edit => oldest.removed.includes(edit))
   return `Removed ${names.join(' and ')}.` + (lost ? '' : ' Undo to restore.')
 }

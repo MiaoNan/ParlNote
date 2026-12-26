@@ -1,12 +1,12 @@
 import type { MouseEvent, Ref } from 'react'
-import { AppWindow, ChevronDown, Mic, MonitorSpeaker, Video, type LucideIcon } from 'lucide-react'
+import { AppWindow, ChevronDown, Mic, MonitorSpeaker, Users, type LucideIcon } from 'lucide-react'
 import type { Capture, Contents, Shared, Source } from './capture'
 import type { Sound } from './level'
 
 export const about: Record<Source, { label: string; icon: LucideIcon; does: string }> = {
   microphone: { label: 'Microphone', icon: Mic, does: 'Transcribe speech from your microphone.' },
   meeting: {
-    label: 'Meeting Audio', icon: Video,
+    label: 'Meeting Audio', icon: Users,
     does: 'Transcribe audio from a meeting application such as Zoom, Teams or Tencent Meeting.',
   },
   tab: { label: 'Browser Tab', icon: AppWindow, does: 'Transcribe audio playing in a selected browser tab.' },
@@ -20,9 +20,9 @@ const steps: Record<Shared, string> = {
 }
 
 export function SourcePicker({ source, locked, choose }: { source: Source; locked: boolean; choose(to: Source): void }) {
-  const { label, does } = about[source]
-  return <label className="picker source" title={does}>
-    {label}<ChevronDown size={14} />
+  const { label, does, icon: Icon } = about[source]
+  return <label className="picker source" title={`${label} — ${does}`}>
+    <Icon size={19} aria-hidden="true" /><ChevronDown size={14} />
     <select aria-label="Audio source" value={source} disabled={locked} onChange={e => choose(e.target.value as Source)}>
       {Object.entries(about).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
     </select>
@@ -45,15 +45,12 @@ export function Sharing({ source, capture, ended, recording, sound, stop }: {
   source: Shared; capture: Capture | null; ended: boolean; recording: boolean; sound: Sound; stop(e: MouseEvent): void
 }) {
   const before = steps[source] + ' Make sure everyone in the meeting has agreed to transcription.'
-  // The text shown before sharing keeps its room, so the transcript doesn't move when recording starts.
-  return <div className="notice sharing" data-room={before}>
-    <div>
-      <span role="status">{ended && !capture && 'Audio sharing ended. '}</span>
-      {!capture ? before : <>
-        {recording ? shared(source, capture.contents) + (sound && ` ${sound}.`)
-          : 'Audio is still shared, but nothing is transcribed.'}{' '}
-        <button className="link" onClick={stop}>Stop sharing</button>
-      </>}
-    </div>
+  return <div className="notice">
+    <span role="status">{ended && !capture && 'Audio sharing ended. '}</span>
+    {!capture ? before : <>
+      {recording ? shared(source, capture.contents) + (sound && ` ${sound}.`)
+        : 'Audio is still shared, but nothing is transcribed.'}{' '}
+      <button className="link" onClick={stop}>Stop sharing</button>
+    </>}
   </div>
 }

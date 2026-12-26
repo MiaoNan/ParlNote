@@ -696,7 +696,7 @@ test('a long document prints rows outside the viewport', async ({ page }, info) 
   })
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.locator('.review')).toContainText('numéro 60.')
-  await page.locator('.review').evaluate(el => { el.scrollTop = el.scrollHeight / 2 })
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = el.scrollHeight / 2 })
   await page.pdf({ path: info.outputPath('long.pdf'), preferCSSPageSize: true })
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
   await expect(page.locator('.print-only section')).toHaveCount(60)
@@ -1226,8 +1226,8 @@ test('text added after a removed ending keeps its line breaks and stays in view'
   await page.keyboard.press(await navigationKey(page, 'End'))
   await paste(page, '\nLigne.'.repeat(40) + '\n')
   await page.keyboard.press('Enter')
-  const bottom = () => review.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
-  expect(await review.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200)
+  const bottom = () => page.locator('.review-surface').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+  expect(await page.locator('.review-surface').evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200)
   expect(await bottom()).toBeLessThan(2)
   await page.keyboard.type('x')
   expect(await wording()).toMatch(/Ligne\.\n\nx$/)
@@ -2218,17 +2218,17 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
     const window = document.querySelector('[role=dialog][aria-label=Reformulation]')!.getBoundingClientRect()
     return { above: top - window.bottom, below: window.top - bottom, left: window.left, right: window.right }
   })
-  const field = (await review.boundingBox())!
+  const field = (await page.locator('.review-surface').boundingBox())!
   await select(review, 'numéro 5')
   await page.keyboard.type('cinq')
   expect((await place()).below).toBeCloseTo(8, 0)
   await page.screenshot({ path: info.outputPath('mobile-window.png') })
-  await review.evaluate(el => { el.scrollTop = 60 })
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = 60 })
   await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
   // At rest nothing shifts it by a part of a pixel, which would blur it.
   await expect(dialog).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
   await page.keyboard.press('Escape')
-  await review.evaluate(el => { el.scrollTop = 0 })
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = 0 })
   await select(review, 'numéro 15')
   await page.keyboard.type('quinze')
   expect((await place()).above).toBeCloseTo(8, 0)
@@ -2247,9 +2247,9 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
   await page.setViewportSize({ width: 900, height: 844 })
   await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
   await page.setViewportSize({ width: 390, height: 844 })
-  expect(await review.boundingBox()).toEqual(field)
+  expect(await page.locator('.review-surface').boundingBox()).toEqual(field)
   // The sentence can scroll out of the field, but the window stays at its edge.
-  await review.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = el.scrollHeight })
   await expect.poll(async () => (await dialog.boundingBox())!.y).toBeCloseTo(field.y + 8, 0)
   await review.press('ControlOrMeta+a')
   await page.keyboard.type('Z')
@@ -2263,11 +2263,11 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
   // A notice above the transcript pushes it down.
   await page.getByRole('button', { name: 'Start recording' }).click()
   await select(review, 'numéro 5')
-  await review.evaluate(el => { el.scrollTop = 0 })
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = 0 })
   await page.keyboard.type('cinq')
   await decide(false)
   await expect(page.getByRole('alert')).toBeVisible()
-  expect((await review.boundingBox())!.y).toBeGreaterThan(field.y)
+  expect((await page.locator('.review-surface').boundingBox())!.y).toBeGreaterThan(field.y)
   await expect.poll(async () => (await place()).below).toBeCloseTo(8, 0)
 })
 
@@ -2476,7 +2476,7 @@ test('a wrapped selection keeps its annotation aligned on scroll and resize', as
   })
   expect((await aligned()).lines).toBeGreaterThan(1)
   await expect.poll(aligned).toMatchObject({ gap: 2, x: 0 })
-  await review.evaluate(el => { el.scrollTop = 80 })
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = 80 })
   await expect.poll(aligned).toMatchObject({ gap: 2, x: 0 })
   await page.screenshot({ path: info.outputPath('wrapped.png') })
   await page.setViewportSize({ width: 1366, height: 900 })
@@ -2807,14 +2807,14 @@ for (const [width, height] of [[900, 700], [911, 433]]) {
     await page.setViewportSize({ width, height })
     const review = await reviewed(page, Array.from({ length: 70 }, (_, i) => 'Voici la phrase numéro ' + (i + 1) + '.').join(' '))
     await reformulate(review, 'numéro 30', 'trente')
-    // A field that is transparent or has a shadow inside is not moved together with its notes.
+    // The field and its notes share the native scroll surface.
     await review.focus()
-    await expect(review).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(page.locator('.review-surface')).toHaveCSS('overscroll-behavior-y', 'contain')
     await expect(review).toHaveCSS('box-shadow', 'none')
-    await review.evaluate(el => { el.scrollTop = 0 })
+    await page.locator('.review-surface').evaluate(el => { el.scrollTop = 0 })
     await page.locator('.notes .alternative').evaluate((el: HTMLElement) => el.click())
     await expect(windowOf(page).dialog).toBeVisible()
-    const follow = (placed: boolean) => review.evaluate(async (el, placed) => {
+    const follow = (placed: boolean) => page.locator('.review-surface').evaluate(async (el, placed) => {
       const tops = []
       for (let top = 0; top < el.scrollHeight - el.clientHeight; top += 25) {
         el.scrollTop = top

@@ -1,4 +1,4 @@
-import { Conflict, type SessionRepository } from '../storage/sessionRepository'
+import { Conflict, type Removal, type SessionRepository } from '../storage/sessionRepository'
 import { persist, type PracticeSession, type Preferences, type Question } from './model'
 
 export type SaveStatus = 'Saving…' | 'Saved' | 'Save failed' | 'Conflict' | 'Local storage unavailable' | 'Not started'
@@ -31,7 +31,7 @@ export class Autosave {
       || source !== this.settings.source
     this.settings = { language, mode, source }
     const used = this.session.revision || title !== this.originalTitle || questions.length > 1
-      || questions.some(q => q.history.doc.text || q.history.doc.speech.length || q.recorded)
+      || questions.some(q => q.prompt?.trim() || q.history.doc.text || q.history.doc.speech.length || q.recorded)
     // An empty launch (or repeated New Session) needs no history entry.
     if (used || this.pending) {
       this.session = {
@@ -87,13 +87,18 @@ export class Autosave {
     }
   }
 
-  async discard(deleting: boolean) {
+  async discard(deleting: boolean | 'all', others: Removal[] = [], open?: string) {
     this.closed = true
     this.clearTimers()
     await this.saving
     if (!deleting) return
     try {
-      if (this.session.revision) await this.repository.remove(this.session.id, this.session.revision)
+      if (deleting === 'all') {
+        await this.repository.clearAll()
+        return
+      }
+      const { id, revision } = this.session
+      return await this.repository.removeMany([...others, { id, revision }], open)
     } catch (error) {
       this.closed = false
       this.conflict = error instanceof Conflict

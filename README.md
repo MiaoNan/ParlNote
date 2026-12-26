@@ -12,9 +12,9 @@ ParlNote keeps transcription errors separate from language corrections. All thre
 
 | Edit | When to use it | Example |
 | --- | --- | --- |
-| **Fix transcript** | The speech recognizer misheard a word. Update the transcript without marking a learner error. | The learner said *Lyon*, but the transcript reads *Lille*. Replace *Lille* with *Lyon*. |
-| **Correct** | The learner made a grammar or vocabulary error. The transcript shows deletions in red and additions in green. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
-| **Reformulation** | Offer a different way to express the selected words. The suggestion appears directly below them, with existing corrections intact. | *beaucoup aimé* → *adoré* |
+| **Direct edit** (*Track changes* off) | The speech recognizer misheard a word. Update the transcript without marking a learner error. | The learner said *Lyon*, but the transcript reads *Lille*. Replace *Lille* with *Lyon*. |
+| **Correction** (*Track changes* on) | The learner made a grammar or vocabulary error. The transcript shows deletions in red and additions in green. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
+| **Reformulation** (*Track changes* on) | Offer a different way to express the selected words. The suggestion appears in purple directly below them, with existing corrections intact. | *beaucoup aimé* → *adoré* |
 
 ## Run locally
 
@@ -25,16 +25,20 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Open the local URL shown by Vite. On subsequent runs, only the second command is needed. Choose **Try example** on a blank page to explore the annotated transcript shown above without a microphone.
+Open the local URL shown by Vite. On subsequent runs, only the second command is needed. Choose **Try example** on a blank page to cycle through sample prompts and annotated transcripts without a microphone.
 
 ## Using ParlNote in a lesson
 
-1. **Capture an answer.** Choose the language to transcribe, such as **French (France)**, and select **Start recording**, or type the answer directly. New phrases appear at the end of the transcript. You can edit earlier text while listening.
-2. **Review the wording.** Select **Stop** after dictation, or switch from **Fix transcript** to **Correct** after typing or an interruption. **Correct** is active by default in review. Edit the current wording directly. To correct selected words, delete them before you type. Red strikethroughs are protected. Select **Resume** to record more.
-3. **Suggest an alternative.** Select *beaucoup aimé* and type *adoré*. The window shows only your selection and your proposed wording. Press Enter or **Done** to save, or Esc to cancel. The original words stay highlighted. Click the green suggestion to revise it, or clear it to remove it. The up and down arrows move between lines of the transcript.
-4. **Preview feedback.** Changing an annotated passage in **Fix transcript** clears the affected annotations. **Undo** restores them. Select **Preview** to make the question read-only, then switch between **Original** and **Corrections** to review the feedback. **Edit** returns to editing.
-5. **Move between questions.** Use **Previous page** and **Next page**. The recording toolbar always shows **New page**, which adds a blank question at the end. Advancing past the last question creates a blank one. Each question keeps its own transcript, feedback, and undo history.
-6. **Export the handout.** Select **Export PDF**, then choose **Save as PDF** in the Chrome print dialog. The handout includes every question that has text, with its corrections and alternatives. If you are still recording, ParlNote stops the recording and waits for the last words before it opens the dialog. Use A4 paper and turn off browser headers and footers.
+1. **Add a question and capture an answer.** Optionally type or paste a prompt in the collapsible **Question** box above the transcript. Choose the language to transcribe, such as **French (France)**, and start recording (`R`), or type the answer directly. New phrases appear at the end of the transcript, and off-language fragments are filtered out automatically. You can edit earlier text while listening.
+2. **Track corrections.** Pause recording (`R`) after dictation to turn **Track changes** on automatically, or toggle **Track changes** (`T`) manually after typing. Edit the wording directly—red strikethroughs are protected, and deleting selected words before typing records a correction. Turn **Track changes** off to fix transcription errors without marking learner mistakes (changing an annotated passage clears its annotations, and **Undo** restores them). Resume recording at any time.
+3. **Suggest a reformulation.** With **Track changes** on, select text (such as *beaucoup aimé*) and start typing (*adoré*). The window shows your selection and proposed wording. Press `Enter` or **Done** to save, or `Esc` to cancel. Selecting text that overlaps an existing purple highlight edits it in place and expands the highlight if the new selection is wider. Click a purple suggestion to revise it, or clear it to remove it. Up and down arrows move between lines of the transcript.
+4. **Preview feedback.** Toggle **Preview** (`P`) to view a read-only version of the revised text, and toggle **Show markup** (`M`) to switch between the clean final text and the marked-up corrections and reformulations. Turn **Preview** off to resume editing. A live word count appears at the bottom of the sheet.
+5. **Move between questions.** Use **Previous page** / **Next page** (`←` / `→`) to navigate existing questions, and **New page** (`N`) in the recording toolbar to add a blank question at the end. Each question keeps its own prompt, transcript, feedback, and undo history.
+6. **Export the handout.** Select **Export PDF**, then choose **Save as PDF** in the Chrome print dialog. The handout includes every question that has a prompt or transcript, with its corrections, reformulations, and clean final text. If you are still recording, ParlNote pauses the recording and waits for the last words before opening the dialog. Use A4 paper and turn off browser headers and footers.
+
+### Keyboard shortcuts
+
+Outside text fields (press `Esc` to leave the transcript), you can use single-key shortcuts: `R` start/pause recording, `T` toggle **Track changes**, `P` toggle **Preview**, `M` toggle **Show markup**, `N` **New page**, `←` / `→` previous/next page, `Q` focus **Question**, `A` focus **Transcript**, `H` open **History**, and `?` open the **Keyboard shortcuts** dialog in the footer.
 
 ## Transcribing an online lesson
 
@@ -50,7 +54,7 @@ ParlNote can listen to a meeting instead of your microphone. Your student joins 
 1. Make sure everyone in the meeting has agreed to transcription.
 2. Choose the source beside the recording button and select **Start recording**.
 3. In Chrome’s dialog, choose the meeting and turn on its audio. The bars beside the clock move when sound arrives.
-4. **Stop** ends the transcription but keeps the meeting shared, so **Resume** and the next question don’t ask again. **Stop sharing** ends that too.
+4. **Pause** ends transcription but keeps the meeting shared, so **Resume** and the next question don’t ask again. **Stop sharing** ends that too.
 
 This needs current Chrome on macOS 15 or later, or on Windows 11. On a Mac, first allow Chrome under **System Settings**, **Privacy & Security**, **Screen & System Audio Recording**, and restart it. Real meetings on macOS and Windows have not been tested yet. [Transcribing a meeting](MEETING_AUDIO.md) lists the limits, troubleshooting steps and a test checklist.
 
@@ -63,7 +67,7 @@ ParlNote uses the browser’s Web Speech API and does not store audio. It never 
 
 ## Local sessions and recovery
 
-Select the session title to rename it. **New Session** saves the current lesson and opens a blank one. Use **New page** for another question in the same lesson. **History** lists sessions by last change. Open, rename or permanently delete a session there. Deletion requires confirmation. A session is **Completed** when every question is in **Preview**. **Edit** resumes work.
+Select the session title to rename it. **New Session** saves the current lesson and opens a blank one. Use **New page** for another question in the same lesson. **History** (`H`) lists sessions by last change. You can open, rename, delete selected sessions, or **Clear all** there—deletions require confirmation. A session is **Completed** when every question is in **Preview**; turning **Preview** off resumes work.
 
 ParlNote saves changes to IndexedDB about 700 ms after typing stops and periodically during continuous edits. It also requests a save on page changes, preview, export, session changes and when the tab is hidden. Wait for **Saved** before closing. A sudden shutdown can lose recent changes. Reopening the same site restores the active question, all answers, annotations, timers and display modes. The microphone stays off and nothing is shared. Undo and redo start fresh when reopening a session. Recognition preferences are remembered separately.
 

@@ -2,10 +2,10 @@ import { languageName } from '../speech/languages'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { PassageText } from '../comparison/PassageText'
-import { cleanText, handout, time, type DocumentText, type Passage } from '../transcript/transcript'
+import { finalText, time, type DocumentText } from '../transcript/transcript'
 
-type Page = { doc: DocumentText; duration: () => number }
-type Snapshot = { number: number; doc: DocumentText; duration: number; passages: Passage[] }
+type Page = { doc: DocumentText; prompt?: string; duration: () => number }
+type Snapshot = { number: number; doc: DocumentText; prompt?: string; duration: number }
 
 export function Export({ pages, language }: { pages: Page[]; language: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot[]>([])
@@ -17,8 +17,7 @@ export function Export({ pages, language }: { pages: Page[]; language: string })
     const before = () => {
       window.dispatchEvent(new Event('savedraft'))
       const printed = latest.current.flatMap((page, i) => {
-        const passages = handout(page.doc)
-        return passages.length ? [{ doc: page.doc, duration: page.duration(), number: i + 1, passages }] : []
+        return page.doc.text.trim() || page.prompt?.trim() ? [{ doc: page.doc, prompt: page.prompt, duration: page.duration(), number: i + 1 }] : []
       })
       flushSync(() => setSnapshot(printed))
     }
@@ -32,18 +31,22 @@ export function Export({ pages, language }: { pages: Page[]; language: string })
   }, [])
 
   return snapshot.length > 0 && <article className="print-only">
-    <h1>{languageName(language)} speaking practice</h1>
+    <h1>{languageName(language)} Practice</h1>
     <p>ParlNote · {new Date().toLocaleDateString('en-CA', { dateStyle: 'long' })} · Duration {time(snapshot.reduce((sum, q) => sum + q.duration, 0))}</p>
-    <p className="legend"><del>Removed</del> · <ins>Added</ins> · Reformulation = alternative phrasing</p>
-    {snapshot.map(({ number, doc, passages }) => <div className="print-question" key={number}>
+    <p className="legend"><del>Removed</del> · <ins>Added</ins> · <span className="rewrite-source">Selected text</span> <span className="alternative">Reformulation</span></p>
+    {snapshot.map(({ number, doc, prompt }) => <div className="print-question" key={number}>
       <h2>Question {number}</h2>
-      {passages.map(part => <section key={part.start}>
-        {part.timestampMs != null && <time>{time(part.timestampMs)}</time>}
-        <div><div className="sentence" lang={language}><PassageText doc={doc} passage={part} /></div>
-          {cleanText(doc, part).trim() !== doc.text.slice(part.start, part.end).trim() &&
-            <div className="clean"><b>Corrected</b> <span lang={language}>{cleanText(doc, part).trim()}</span></div>}
-        </div>
-      </section>)}
+      {prompt?.trim() && <p className="print-prompt" lang={language}>{prompt}</p>}
+      {doc.text.trim() && <>
+      <section>
+        <h3>Annotated transcript</h3>
+        <div lang={language}><PassageText doc={doc} /></div>
+      </section>
+      <section className="clean">
+        <h3>Final version</h3>
+        <div className="sentence" lang={language}>{finalText(doc)}</div>
+      </section>
+      </>}
     </div>)}
   </article>
 }

@@ -97,9 +97,9 @@ describe('continuous transcript', () => {
     const correction = 'Removed a correction. Undo to restore.'
     let state = replace(history(exampleDocument()), 'Lyon', 'Lille')
     expect(removalNotice(state)).toBe('')
-    state = replace(state, 'marché', 'm')
+    state = replace(state, 'fromage', 'f')
     expect(removalNotice(state)).toBe(correction)
-    state = heard(replace(state, 'au m', 'au musée'), 'Oui.')
+    state = heard(replace(state, 'du f', 'du pain'), 'Oui.')
     expect(removalNotice(state)).toBe(correction)
     state = replace(state, 'aimé', 'adoré')
     expect(removalNotice(state)).toBe('Removed a correction and an alternative. Undo to restore.')
@@ -109,7 +109,7 @@ describe('continuous transcript', () => {
     expect(removalNotice(state)).toBe('')
     expect(removalNotice(transcript(state, { type: 'redo' }))).toBe(correction)
     const cleared = transcript(state, { type: 'fix', text: '' })
-    expect(removalNotice(cleared)).toBe('Removed 3 corrections and an alternative. Undo to restore.')
+    expect(removalNotice(cleared)).toBe('Removed 3 corrections and 2 alternatives. Undo to restore.')
   })
 
   it('forgets a dismissed notice until redo removes the feedback again', () => {
@@ -625,7 +625,7 @@ describe('typing over a selection', () => {
     const { range, text } = typeOver(doc, 'beaucoup aimé', 'adoré')!
     const save = (state: History, value: string) => transcript(state, { type: 'reformulate', range, text: value })
     const saved = save(history(doc), text)
-    expect(saved.past).toEqual([doc])
+    expect(saved.past.map(step => step.doc)).toEqual([doc])
     expect(save(saved, text)).toBe(saved)
     const undone = transcript(saved, { type: 'undo' })
     expect(undone.doc).toEqual(doc)

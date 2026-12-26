@@ -12,9 +12,9 @@ ParlNote distingue les erreurs de transcription des erreurs de langue. Les trois
 
 | Modification | Quand l’utiliser | Exemple |
 | --- | --- | --- |
-| **Fix transcript** · Rectifier la transcription | La reconnaissance vocale a mal interprété un mot. Vous pouvez le rectifier sans attribuer l’erreur à l’élève. | L’élève a dit *Lyon*, mais la transcription indique *Lille*. Remplacez *Lille* par *Lyon*. |
-| **Correct** · Corriger | L’élève a fait une erreur de grammaire ou de vocabulaire. Les mots supprimés apparaissent en rouge et sont barrés. Les ajouts apparaissent en vert. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
-| **Reformulation** · Reformuler | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît sous ce passage et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
+| **Édition directe** (*Track changes* désactivé) | La reconnaissance vocale a mal interprété un mot. Vous pouvez le rectifier sans attribuer l’erreur à l’élève. | L’élève a dit *Lyon*, mais la transcription indique *Lille*. Remplacez *Lille* par *Lyon*. |
+| **Correction** (*Track changes* activé) | L’élève a fait une erreur de grammaire ou de vocabulaire. Les mots supprimés apparaissent en rouge et sont barrés. Les ajouts apparaissent en vert. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
+| **Reformulation** (*Track changes* activé) | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît en violet sous ce passage et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
 
 ## Lancer l’application en local
 
@@ -25,16 +25,20 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Ouvrez dans Chrome l’adresse locale indiquée par Vite. Une fois les dépendances installées, seule la deuxième commande est nécessaire. Sur une page vierge, cliquez sur **Try example** pour explorer la transcription annotée ci-dessus sans utiliser de microphone.
+Ouvrez dans Chrome l’adresse locale indiquée par Vite. Une fois les dépendances installées, seule la deuxième commande est nécessaire. Sur une page vierge, cliquez sur **Try example** pour parcourir plusieurs exemples de consignes et de transcriptions annotées sans utiliser de microphone.
 
 ## Utiliser ParlNote en cours
 
-1. **Recueillir une réponse.** Choisissez la langue à transcrire, par exemple **French (France)**, puis cliquez sur **Start recording**. Vous pouvez aussi saisir la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte. Vous pouvez modifier les passages précédents pendant l’enregistrement.
-2. **Corriger le texte.** Cliquez sur **Stop** après la dictée. Après une saisie au clavier ou une interruption, passez de **Fix transcript** à **Correct**. Modifiez directement le texte. Pour corriger des mots sélectionnés, effacez-les avant de taper. Les mots barrés en rouge sont protégés. Cliquez sur **Resume** pour reprendre la dictée.
-3. **Proposer une reformulation.** Sélectionnez un passage et commencez à taper. La fenêtre affiche la sélection et votre proposition. Appuyez sur Entrée ou cliquez sur **Done** pour enregistrer, ou sur Échap pour annuler. Le passage reste surligné. Cliquez sur la proposition en vert pour la modifier ou effacez son contenu pour la supprimer.
-4. **Relire les annotations.** Cliquez sur **Preview** et passez de **Original** à **Corrections** pour comparer les deux versions. Cliquez sur **Edit** pour reprendre la correction. Si vous modifiez un passage annoté avec **Fix transcript**, les annotations concernées disparaissent. **Undo** permet de les rétablir.
-5. **Changer de question.** Utilisez **Previous page** et **Next page**. À la dernière question, **Next page** ouvre une page vierge. **New page** ajoute toujours une question à la fin.
-6. **Exporter la fiche de révision.** Cliquez sur **Export PDF**, puis choisissez « Enregistrer au format PDF » dans la boîte de dialogue d’impression de Chrome. La fiche réunit toutes les questions qui contiennent du texte, avec leurs corrections et leurs reformulations. Si un enregistrement est en cours, ParlNote l’arrête et attend les derniers mots avant d’ouvrir la boîte de dialogue. Pour une impression au format A4, désactivez les en-têtes et les pieds de page du navigateur.
+1. **Ajouter une question et recueillir une réponse.** Saisissez ou collez éventuellement une consigne dans le bloc repliable **Question** au-dessus de la transcription. Choisissez la langue à transcrire, par exemple **French (France)**, puis lancez l’enregistrement (`R`) ou tapez la réponse au clavier. Les nouvelles phrases s’ajoutent à la fin du texte et les fragments d’une autre langue sont filtrés automatiquement. Vous pouvez modifier les passages précédents pendant l’enregistrement.
+2. **Suivre les corrections.** Mettez l’enregistrement en pause (`R`) après la dictée pour activer automatiquement **Track changes**, ou activez **Track changes** (`T`) manuellement après une saisie. Modifiez directement le texte : les mots barrés en rouge sont protégés, et effacer une sélection avant de taper enregistre une correction. Désactivez **Track changes** pour rectifier la transcription sans marquer d’erreur (modifier un passage annoté efface ses annotations ; **Undo** les rétablit). Vous pouvez reprendre l’enregistrement à tout moment.
+3. **Proposer une reformulation.** Avec **Track changes** activé, sélectionnez un passage et commencez à taper. La fenêtre affiche la sélection et votre proposition. Appuyez sur `Entrée` ou cliquez sur **Done** pour enregistrer, ou sur `Échap` pour annuler. Sélectionner un passage qui chevauche une reformulation existante permet de la modifier sur place et d’étendre le surlignage si la sélection est plus large. Cliquez sur la proposition en violet pour la modifier ou effacez son contenu pour la supprimer.
+4. **Prévisualiser les annotations.** Activez **Preview** (`P`) pour afficher une version en lecture seule du texte révisé, puis activez **Show markup** (`M`) pour basculer entre le texte final propre et les corrections et reformulations. Désactivez **Preview** pour reprendre l’édition. Un compteur de mots s’affiche en bas de la feuille.
+5. **Changer de question.** Utilisez **Previous page** / **Next page** (`←` / `→`) pour parcourir les questions existantes, et **New page** (`N`) dans la barre d’enregistrement pour ajouter une question vierge à la fin. Chaque question conserve sa consigne, sa transcription, ses annotations et son historique d’annulation.
+6. **Exporter la fiche de révision.** Cliquez sur **Export PDF**, puis choisissez « Enregistrer au format PDF » dans la boîte de dialogue d’impression de Chrome. La fiche réunit toutes les questions qui contiennent une consigne ou du texte, avec leurs corrections, leurs reformulations et le texte final propre. Si un enregistrement est en cours, ParlNote le met en pause et attend les derniers mots avant d’ouvrir la boîte de dialogue. Pour une impression au format A4, désactivez les en-têtes et les pieds de page du navigateur.
+
+### Raccourcis clavier
+
+Hors des champs de texte (appuyez sur `Échap` pour quitter la transcription), des raccourcis directs sont disponibles : `R` démarrer/mettre en pause, `T` **Track changes**, `P` **Preview**, `M` **Show markup**, `N` **New page**, `←` / `→` page précédente/suivante, `Q` champ **Question**, `A` champ **Transcript**, `H` **History** et `?` ouvrir la liste des **Keyboard shortcuts** en pied de page.
 
 ## Transcrire un cours en ligne
 
@@ -50,7 +54,7 @@ ParlNote peut écouter une réunion au lieu de votre microphone. L’élève rej
 1. Assurez-vous que tous les participants acceptent la transcription.
 2. Choisissez la source à côté du bouton d’enregistrement, puis cliquez sur **Start recording**.
 3. Dans la boîte de dialogue de Chrome, choisissez la réunion et activez le partage de l’audio. Les barres à côté du chronomètre bougent dès qu’un son arrive.
-4. **Stop** arrête la transcription, mais la réunion reste partagée : **Resume** et la question suivante ne redemandent rien. **Stop sharing** met fin au partage.
+4. **Pause** interrompt la transcription, mais la réunion reste partagée : **Resume** et la question suivante ne redemandent rien. **Stop sharing** met fin au partage.
 
 Il faut une version récente de Chrome sous macOS 15 ou ultérieur, ou sous Windows 11. Sur Mac, autorisez d’abord Chrome dans **Réglages Système**, **Confidentialité et sécurité**, à la rubrique consacrée à l’enregistrement de l’écran et de l’audio du système, puis redémarrez-le. Aucun essai n’a encore été fait avec de vraies réunions sous macOS et Windows. La page [Transcribing a meeting](MEETING_AUDIO.md) (en anglais) décrit les limites, les solutions aux problèmes courants et les essais à réaliser.
 
@@ -63,7 +67,7 @@ ParlNote utilise l’API Web Speech du navigateur et ne conserve aucun enregistr
 
 ## Sessions locales et reprise
 
-Cliquez sur le titre pour renommer la session. **New Session** enregistre la séance en cours et en ouvre une nouvelle. **History** classe les sessions par date de modification, de la plus récente à la plus ancienne. Vous pouvez les ouvrir, les renommer ou les supprimer après confirmation. Une session passe à **Completed** lorsque toutes ses questions sont en mode **Preview**. Cliquez sur **Edit** pour reprendre le travail.
+Cliquez sur le titre pour renommer la session. **New Session** enregistre la séance en cours et en ouvre une nouvelle. **History** (`H`) classe les sessions par date de modification, de la plus récente à la plus ancienne. Vous pouvez les ouvrir, les renommer, supprimer plusieurs sessions ou tout effacer (**Clear all**) après confirmation. Une session passe à **Completed** lorsque toutes ses questions sont en mode **Preview** ; désactivez **Preview** pour reprendre le travail.
 
 ParlNote enregistre les modifications dans IndexedDB environ 700 ms après la dernière frappe et à intervalles réguliers pendant une saisie continue. Une sauvegarde est aussi demandée lors des changements de page ou de session, de la prévisualisation, de l’exportation et du passage en arrière-plan. Attendez **Saved** avant de fermer l’onglet. Un arrêt brutal peut entraîner la perte des dernières modifications. À la réouverture, vous retrouvez la question active, les réponses, les annotations, les durées et les modes d’affichage. Le microphone reste éteint et rien n’est partagé. Les piles d’annulation et de rétablissement sont réinitialisées. Les préférences vocales sont enregistrées séparément.
 

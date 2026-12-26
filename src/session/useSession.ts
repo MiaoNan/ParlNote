@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Autosave, type SaveStatus } from './autosave'
 import { blankQuestion, newSession, restore, type Question } from './model'
-import { InvalidSession, type SessionRepository, type Start } from '../storage/sessionRepository'
+import { InvalidSession, type Removal, type SessionRepository, type Start } from '../storage/sessionRepository'
 import type { SpeechSettings } from '../speech/useSpeech'
 
-export type SessionAction = { type: 'new' | 'delete' | 'retry' | 'reload' } | { type: 'open'; id: string }
+export type SessionAction = { type: 'new' | 'clearAll' | 'retry' | 'reload' }
+  | { type: 'open'; id: string }
+  | { type: 'delete'; others: Removal[]; open?: string }
 
 export function useSession(repository: SessionRepository, initial: Start, replace: (next: Start) => void) {
   const [status, setStatus] = useState<SaveStatus>(repository.offline ? 'Local storage unavailable'
@@ -19,13 +21,19 @@ export function useSession(repository: SessionRepository, initial: Start, replac
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initial.invalid ? 'The previous session could not be read. Its data was left untouched.' : '')
 
-  function move(step: number, snapshot: Question, preferences: SpeechSettings, warning: string) {
+  function move(step: -1 | 1 | 'new', snapshot: Question, preferences: SpeechSettings, warning: string) {
     const next = questions.slice()
     next[index] = snapshot
-    if (index + step === next.length) next.push(blankQuestion())
-    writer.stage(next, index + step, title, preferences, true)
+    const last = next[next.length - 1]
+    if (step === 'new' && (last.history.doc.text.trim() || last.prompt?.trim())) {
+      next.push(blankQuestion())
+    }
+    const target = step === 'new' ? next.length - 1 : index + step
+    if (!next[target] || target === index) return
+    if (next[target].promptCollapsed) next[target] = { ...next[target], promptCollapsed: false }
+    writer.stage(next, target, title, preferences, true)
     setQuestions(next)
-    setIndex(index + step)
+    setIndex(target)
     setSettings(preferences)
     setMissed(warning)
   }
@@ -35,9 +43,11 @@ export function useSession(repository: SessionRepository, initial: Start, replac
     setBusy(true)
     setError('')
     try {
-      if (action.type === 'delete') {
-        await writer.discard(true)
-        replace({ settings: writer.settings })
+      if (action.type === 'delete' || action.type === 'clearAll') {
+        const session = action.type === 'clearAll'
+          ? await writer.discard('all')
+          : await writer.discard(true, action.others, action.open)
+        replace({ session, settings: { ...writer.settings, language: session?.language ?? writer.settings.language } })
         return
       }
       if (action.type !== 'reload' && !await writer.flush()) return
