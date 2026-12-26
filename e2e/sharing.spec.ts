@@ -151,10 +151,9 @@ async function fakeMeeting(page: Page) {
 
 const recorder = (page: Page) => page.locator('.recording > button')
 const source = (page: Page) => page.getByLabel('Audio source')
-const status = (page: Page) => page.locator('.live')
-
+const previewing = (page: Page) => page.getByRole('switch', { name: 'Preview' })
 const notice = (page: Page) => page.locator('.notice')
-const text = (page: Page) => page.getByRole('textbox')
+const text = (page: Page) => page.getByRole('textbox', { name: 'Transcript' })
 // The notice about missing sound, by the way out that only it offers.
 const missing = (page: Page) => page.locator('.notice', { has: page.getByRole('button', { name: 'Share again' }) })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -176,7 +175,7 @@ async function shareMeeting(page: Page, volume = .3) {
   await page.evaluate(level => window.meeting.volume(level), volume)
   await source(page).selectOption('meeting')
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
 }
 
 test('a shared meeting is transcribed, paused, resumed and carried to the next question', async ({ page }) => {
@@ -189,7 +188,7 @@ test('a shared meeting is transcribed, paused, resumed and carried to the next q
   expect((await seen(page)).asked).toBe(0)
   const top = (await text(page).boundingBox())!.y
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(notice(page)).toHaveText('Meeting Audio is shared. Audio detected. Stop sharing')
   expect((await text(page).boundingBox())!.y).toBe(top)
   await expect.poll(() => page.locator('.meter').evaluate(meter => +getComputedStyle(meter).getPropertyValue('--level'))).toBeGreaterThan(.5)
@@ -197,14 +196,14 @@ test('a shared meeting is transcribed, paused, resumed and carried to the next q
   await say(page, 'Je vais à Paris.', 'Demain')
   await expect(text(page)).toHaveValue('Je vais à Paris.')
 
-  // Stop keeps the window, so that Resume doesn't ask for it again. Nothing is heard meanwhile.
+  // Pause keeps the window, so that Resume doesn't ask for it again. Nothing is heard meanwhile.
   await recorder(page).click()
   await expect(page.locator('.review')).toHaveText('Je vais à Paris. Demain')
   await expect(notice(page)).toHaveText('Audio is still shared, but nothing is transcribed. Stop sharing')
   const paused = await seen(page)
   expect(paused).toMatchObject({ asked: 1, enabled: false, tracks: ['live,live'], contexts: 'closed', timers: 0 })
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   expect(await seen(page)).toMatchObject({ asked: 1, enabled: true, starts: [paused.ids[0], paused.ids[0]] })
 
   await button(page, 'New page').click()
@@ -233,7 +232,7 @@ test('silence restarts recognition on the same track without the teacher noticin
     window.recognizer.onerror({ error: 'no-speech' })
     window.recognizer.onend()
   })
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.getByRole('alert')).toHaveCount(0)
   await say(page, 'Bonsoir.')
   await expect(text(page)).toHaveValue('Bonjour. Bonsoir.')
@@ -252,18 +251,19 @@ test('recognition that keeps failing stops, and Resume keeps the shared window',
     })
   }
   await expect(page.getByRole('alert')).toContainText('Speech service connection lost')
-  await expect(status(page)).toHaveText('Interrupted')
+  await expect(recorder(page)).toHaveAccessibleName('Resume')
   expect((await seen(page)).starts).toHaveLength(3)
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   expect(await seen(page)).toMatchObject({ asked: 1, tracks: ['live,live'] })
 })
 
-test('Stop while recognition waits to try again ends at once', async ({ page }) => {
+test('Pause while recognition waits to try again ends at once', async ({ page }) => {
   await shareMeeting(page)
   await page.evaluate(() => window.recognizer.onend())
   await recorder(page).click()
-  await expect(status(page)).toHaveText('Stopped', { timeout: 1000 })
+  await expect(recorder(page)).toHaveAccessibleName('Resume', { timeout: 1000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await page.waitForTimeout(1200)
   expect((await seen(page)).starts).toHaveLength(1)
 })
@@ -273,12 +273,12 @@ test('sharing that ends in the browser keeps the last words and never turns to t
   await say(page, 'Je vais', 'à la gare')
   await page.evaluate(() => window.meeting.leave())
   await expect(page.getByRole('alert')).toHaveText('Audio sharing ended. Select the recording button to choose the audio again.')
-  await expect(status(page)).toHaveText('Interrupted')
-  await expect(text(page)).toHaveValue('Je vais à la gare')
+  await expect(recorder(page)).toHaveAccessibleName('Start recording')
+  await expect(page.locator('.review')).toHaveText('Je vais à la gare')
   await expect(source(page)).toHaveValue('meeting')
   expect(await seen(page)).toMatchObject({ asked: 1, stops: 1, tracks: ['ended,ended'], contexts: 'closed' })
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.getByRole('alert')).toHaveCount(0)
   const { asked, starts, ids } = await seen(page)
   expect(asked).toBe(2)
@@ -296,12 +296,13 @@ test('a window that closes while recognition never ends keeps the last words, wi
     window.meeting.hold('end')
     window.meeting.leave()
   })
-  await expect(status(page)).toHaveText('Stopping')
-  await expect(status(page)).toHaveText('Interrupted', { timeout: 6000 })
-  await expect(text(page)).toHaveValue('Je vais à la gare')
+  await expect(recorder(page)).toHaveAccessibleName('Pausing…')
+  await expect(recorder(page)).toHaveAccessibleName('Start recording', { timeout: 6000 })
+  await expect(page.getByRole('alert').filter({ hasText: 'Audio sharing ended.' })).toBeVisible()
+  await expect(page.locator('.review')).toHaveText('Je vais à la gare')
   await expect(page.getByRole('alert').filter({ hasText: 'The last phrase may be incomplete.' })).toBeVisible()
   await page.evaluate(() => window.recognizer.onend())
-  await expect(text(page)).toHaveValue('Je vais à la gare')
+  await expect(page.locator('.review')).toHaveText('Je vais à la gare')
 })
 
 test('the picker opens only for a click, not when sharing ends during a start', async ({ page }) => {
@@ -311,40 +312,40 @@ test('the picker opens only for a click, not when sharing ends during a start', 
     await page.evaluate(() => window.meeting.hold('check'))
     const { asked } = await seen(page)
     await recorder(page).click()
-    await expect(status(page)).toHaveText('Starting')
+    await expect(recorder(page)).toHaveAccessibleName('Starting… Click to cancel')
     if (end === 'Stop sharing') await button(page, end).click()
     else await page.evaluate(() => window.meeting.leave())
     await page.evaluate(() => window.meeting.go())
-    await expect(recorder(page)).toHaveText(/Start recording|Resume/)
+    await expect(recorder(page)).toHaveAccessibleName('Start recording')
     await page.waitForTimeout(200)
     expect((await seen(page)).asked).toBe(asked)
     await expect(page.getByRole('alert')).toHaveText(end === 'Stop sharing' ? [] : [/^Audio sharing ended\./])
     // The next round needs something shared.
     await recorder(page).click()
-    await expect(status(page)).toContainText('Listening')
+    await expect(recorder(page)).toHaveAccessibleName('Pause')
     await recorder(page).click()
   }
 })
 
-test('the keyboard starts and stops a shared recording', async ({ page }) => {
+test('the keyboard starts and pauses a shared recording', async ({ page }) => {
   await fakeMeeting(page)
   await source(page).selectOption('meeting')
   await page.evaluate(() => window.meeting.hold('pick'))
   await recorder(page).focus()
   await page.keyboard.press('Enter')
-  await expect(recorder(page)).toHaveText('Selecting audio…')
+  await expect(recorder(page)).toHaveAccessibleName('Selecting audio…')
   await expect(recorder(page)).toBeDisabled()
   await page.keyboard.press('Enter')
   await page.evaluate(() => window.meeting.go())
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(recorder(page)).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(recorder(page)).toHaveText('Resume')
+  await expect(recorder(page)).toHaveAccessibleName('Resume')
   await expect(recorder(page)).toBeFocused()
   expect(await seen(page)).toMatchObject({ asked: 1, stops: 1 })
 })
 
-test('a key held down, or pressed again after Stop, does not start recording again', async ({ page }) => {
+test('a key held down, or pressed again after Pause, does not start recording again', async ({ page }) => {
   await fakeMeeting(page)
   const starts = async () => (await seen(page)).starts.length
   const hold = async () => {
@@ -356,40 +357,45 @@ test('a key held down, or pressed again after Stop, does not start recording aga
   }
   await recorder(page).focus()
   await hold()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await hold()
-  await expect(recorder(page)).toHaveText('Resume')
+  await expect(recorder(page)).toHaveAccessibleName('Resume')
   expect(await starts()).toBe(1)
   await page.waitForTimeout(600)
   await page.keyboard.press('Enter')
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await page.waitForTimeout(600)
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
-  await expect(recorder(page)).toHaveText('Resume')
+  await expect(recorder(page)).toHaveAccessibleName('Resume')
   expect(await starts()).toBe(2)
 
   // Stop sharing hands the focus to the recording button, which must not open the picker again.
   await source(page).selectOption('meeting')
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await button(page, 'Stop sharing').focus()
   await hold()
-  await expect(recorder(page)).toHaveText('Resume')
+  await expect(recorder(page)).toHaveAccessibleName('Start recording')
   await expect(recorder(page)).toBeFocused()
   expect(await seen(page)).toMatchObject({ asked: 1, tracks: ['ended,ended'] })
-  // In Preview it does nothing, but keeps the focus all the same.
+  // The same goes for Preview, which only a new press leaves.
   await recorder(page).click()
   await say(page, 'Bonjour.')
   await recorder(page).click()
-  await button(page, 'Preview').click()
-  await button(page, 'Stop sharing').press('Enter')
+  await previewing(page).check()
+  await button(page, 'Stop sharing').focus()
+  await hold()
   await expect(recorder(page)).toBeFocused()
-  await expect(recorder(page)).toBeDisabled()
+  await expect(previewing(page)).toBeChecked()
+  expect((await seen(page)).asked).toBe(2)
   await page.waitForTimeout(600)
   await page.keyboard.press('Enter')
-  expect((await seen(page)).asked).toBe(2)
-  await button(page, 'Edit').click()
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
+  await expect(previewing(page)).not.toBeChecked()
+  await expect(text(page)).toBeEditable()
+  expect((await seen(page)).asked).toBe(3)
+  await recorder(page).click()
   // A held Tab still moves past the recording button.
   await button(page, 'History').focus()
   await page.keyboard.down('Tab')
@@ -420,8 +426,7 @@ test('nothing is recorded when the picker is canceled, blocked or returns the wr
   const attempt = async (result: Partial<Pick<Meeting, 'refusal' | 'audio' | 'label'>>) => {
     await page.evaluate(result => { Object.assign(window.meeting, { refusal: undefined }, result) }, result)
     await recorder(page).click()
-    await expect(recorder(page)).toHaveText('Start recording')
-    await expect(status(page)).toHaveText('Ready')
+    await expect(recorder(page)).toHaveAccessibleName('Start recording')
   }
   await attempt({ refusal: ['NotAllowedError', 'Permission denied by user'] })
   await expect(page.getByText('Sharing was canceled. Nothing is being recorded.')).toBeVisible()
@@ -446,7 +451,7 @@ test('nothing is recorded when the picker is canceled, blocked or returns the wr
   expect((await seen(page)).asked).toBe(4)
   await expect(text(page)).toHaveValue('Voilà.')
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await say(page, 'Bonjour.')
   await expect(text(page)).toHaveValue('Voilà. Bonjour.')
 })
@@ -461,7 +466,7 @@ test('silence is reported once, with ways out, and a pause for thought is not', 
   await expect(missing(page)).toContainText('No audio detected. Check that the student is speaking and that audio sharing is enabled.')
   await expect(page.getByText('No audio detected')).toHaveCount(1)
   await expect(missing(page).getByRole('button')).toHaveText(['Share again', 'Switch to Browser Tab', 'Switch to System Audio'])
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await page.evaluate(() => window.meeting.volume(.3))
   await expect(missing(page)).toHaveCount(0)
   await expect(notice(page)).toContainText('Audio detected.')
@@ -549,7 +554,7 @@ test('Share again asks for a new window, and a switch waits for the last words',
   await shareMeeting(page, 0)
   await page.clock.fastForward(13_000)
   await button(page, 'Share again').click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   expect(await seen(page)).toMatchObject({ asked: 2, stops: 1, tracks: ['ended,ended', 'live,live'], contexts: 'closed,running' })
   await page.clock.fastForward(13_000)
   await expect(button(page, 'Switch to Browser Tab')).toBeVisible()
@@ -560,15 +565,15 @@ test('Share again asks for a new window, and a switch waits for the last words',
     change.click()
   })
   await expect(source(page)).toHaveValue('tab')
-  // As after Stop, the next edits are corrections.
+  // As after Pause, the next edits are corrections.
   await expect(page.locator('.review')).toHaveText('Je vais à Lyon')
-  await expect(recorder(page)).toHaveText('Resume')
+  await expect(recorder(page)).toHaveAccessibleName('Start recording')
   await expect(recorder(page)).toBeFocused()
   expect(await seen(page)).toMatchObject({ asked: 2, tracks: ['ended,ended', 'ended,ended'], contexts: 'closed,closed' })
 
   await page.evaluate(() => Object.assign(window.meeting, { label: 'Tab audio', surface: 'browser' }))
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await page.clock.fastForward(13_000)
   await expect(missing(page).getByRole('button')).toHaveText(['Share again', 'Switch to Meeting Audio', 'Switch to System Audio'])
 })
@@ -587,7 +592,7 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   await source(page).selectOption('meeting')
   await expect(review.locator('ins')).toHaveText(' Oui.')
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   // The microphone's recognizer has nothing more to say here.
   await page.evaluate(() => {
     window.earlier.say('En retard.')
@@ -602,7 +607,7 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   await source(page).selectOption('microphone')
   await expect(notice(page)).toHaveCount(0)
   await recorder(page).click()
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   const { starts, ids, tracks } = await seen(page)
   expect(starts).toEqual(['microphone', ids[0], 'microphone'])
   expect(tracks).toEqual(['ended,ended'])
@@ -625,7 +630,7 @@ test('a reload remembers the source but shares nothing, and a new session ends s
   await expect(page.locator('.save-status')).not.toContainText('Saving')
   await page.reload()
   await expect(source(page)).toHaveValue('meeting')
-  await expect(status(page)).toHaveText('Ready')
+  await expect(recorder(page)).toHaveAccessibleName('Start recording')
   await expect(notice(page)).toContainText('When Chrome asks')
   expect(await seen(page)).toMatchObject({ asked: 0, starts: [], contexts: '' })
 })
@@ -641,7 +646,7 @@ test('the transcript stays in place when a shared recording starts', async ({ pa
       await source(page).selectOption(value)
       const top = (await text(page).boundingBox())!.y
       await recorder(page).click()
-      await expect(status(page)).toContainText('Listening')
+      await expect(recorder(page)).toHaveAccessibleName('Pause')
       await expect(notice(page)).toContainText('is shared.')
       expect((await text(page).boundingBox())!.y, `${value} at ${width}`).toBe(top)
       await recorder(page).click()
@@ -658,11 +663,11 @@ test('the toolbar holds the source, the level and every notice at each width', a
   const fits = async (state: string) => {
     for (const width of [1366, 1040, 841, 840, 781, 601, 600, 390, 320]) {
       await page.setViewportSize({ width, height: 850 })
-      const boxes = await page.locator('.recording > *, .new-page').evaluateAll(items => items
+      const boxes = await page.locator('.recording > :not(.recognition-controls), .recognition-controls > *, .new-page').evaluateAll(items => items
         .map(item => ({ name: item.className, box: item.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 1)
         .map(({ name, box }) => ({ name, left: box.left, right: box.right, top: box.top, bottom: box.bottom })))
-      expect(boxes.length).toBeGreaterThan(4)
+      expect(boxes.length).toBeGreaterThan(5)
       const edge = await page.locator('.sheet').evaluate(sheet => sheet.getBoundingClientRect().right)
       for (const [i, a] of boxes.entries()) {
         expect(a.right, `${state}: ${a.name} at ${width}`).toBeLessThanOrEqual(edge + .5)
@@ -678,10 +683,10 @@ test('the toolbar holds the source, the level and every notice at each width', a
   await page.getByLabel('Recognition mode').selectOption('browser')
   await fits('idle')
   await recorder(page).click()
-  await expect(recorder(page)).toHaveText('Selecting audio…')
+  await expect(recorder(page)).toHaveAccessibleName('Selecting audio…')
   await fits('selecting')
   await page.evaluate(() => window.meeting.go())
-  await expect(status(page)).toContainText('Listening')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
   await page.clock.fastForward(13_000)
   await expect(button(page, 'Share again')).toBeVisible()
   await fits('silent')
@@ -692,6 +697,7 @@ test('the toolbar holds the source, the level and every notice at each width', a
 
 test('the clock and the menus stay in place while the recording button changes', async ({ page }) => {
   await fakeMeeting(page)
+  await page.evaluate(() => document.fonts.ready)
   await source(page).selectOption('meeting')
   for (const width of [1366, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 850 })
@@ -700,14 +706,14 @@ test('the clock and the menus stay in place while the recording button changes',
     const start = await places()
     await page.evaluate(() => window.meeting.hold('pick'))
     await recorder(page).click()
-    await expect(recorder(page)).toHaveText('Selecting audio…')
+    await expect(recorder(page)).toHaveAccessibleName('Selecting audio…')
     expect(await places(), `selecting at ${width}`).toEqual(start)
     await page.evaluate(() => window.meeting.go())
-    await expect(recorder(page)).toHaveText('Stop')
+    await expect(recorder(page)).toHaveAccessibleName('Pause')
     expect(await places(), `listening at ${width}`).toEqual(start)
     await recorder(page).click()
-    await expect(recorder(page)).toHaveText('Resume')
-    expect(await places(), `stopped at ${width}`).toEqual(start)
+    await expect(recorder(page)).toHaveAccessibleName('Resume')
+    expect(await places(), `paused at ${width}`).toEqual(start)
     await button(page, 'Stop sharing').click()
   }
 })
@@ -718,19 +724,22 @@ test('long live speech keeps the page in place and shows the newest words', asyn
   for (const width of [1366, 820, 390]) {
     await page.setViewportSize({ width, height: 850 })
     await say(page, 'Bien.', 'et')
-    const live = status(page).locator('[lang=fr-FR]')
+    const live = page.locator('.live')
+    await expect(live).toHaveAttribute('lang', 'fr-FR')
     await expect(live).toHaveText('et')
     const box = await text(page).boundingBox()
     await say(page, 'Bien.', 'et alors nous avons marché longtemps dans la ville '.repeat(8) + 'enfin')
     await expect(live).toContainText('enfin')
     expect(await text(page).boundingBox(), `at ${width}`).toEqual(box)
     const [last, room] = await live.evaluate(el => {
-      const words = document.createRange(), end = el.textContent!.length
-      words.setStart(el.firstChild!, end - 5)
-      words.setEnd(el.firstChild!, end)
-      return [words, el].map(item => item.getBoundingClientRect().bottom)
+      const words = document.createRange(), node = el.querySelector('span')!.firstChild!, end = node.textContent!.length
+      words.setStart(node, end - 5)
+      words.setEnd(node, end)
+      return [words, el].map(item => item.getBoundingClientRect())
     })
-    // The box of a letter is a little taller than its line.
-    expect(last, `at ${width}`).toBeLessThanOrEqual(room + 2)
+    // The words are on one line, so the oldest leave on the left. A letter is a little taller than its line.
+    expect(last.left, `at ${width}`).toBeGreaterThanOrEqual(room.left)
+    expect(last.right, `at ${width}`).toBeLessThanOrEqual(room.right + .5)
+    expect(last.bottom, `at ${width}`).toBeLessThanOrEqual(room.bottom + 2)
   }
 })
