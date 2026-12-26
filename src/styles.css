@@ -54,7 +54,8 @@ button svg { flex-shrink: 0; }
   font-size: 12px; line-height: 1.4; text-align: right; text-wrap: balance;
 }
 .tracking-hint:has(br) { flex-shrink: 0; white-space: nowrap; }
-.removal + .tracking-hint:not(:has(br)) { max-width: 24%; }
+/* The notice takes the place of the hint, or it would be cut off. */
+.removal + .tracking-hint { display: none; }
 .edit-history:has(+ *)::after { content: ""; width: 1px; height: 18px; background: var(--edge); margin-left: 10px; }
 .edit-history { display: flex; align-items: center; }
 .edit-history .icon-btn { width: 32px; }
@@ -155,6 +156,9 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8p
 
 .notice { color: var(--soft); margin: -4px 0 8px; font-size: 13px; line-height: 24px; }
 .notice button { margin-right: 8px; }
+.sharing { display: grid; }
+.sharing > *, .sharing::before { grid-area: 1 / 1; }
+.sharing::before { content: attr(data-room); visibility: hidden; }
 
 .sheet {
   flex: 1 0 auto; display: flex; flex-direction: column;
@@ -259,7 +263,7 @@ del.break { white-space: normal; }
 }
 /* Keep the newest words visible when the phrase exceeds the available width. */
 .live span { flex: none; margin-right: auto; }
-.removal { font-size: 12px; text-align: center; text-overflow: ellipsis; color: var(--soft); }
+.removal { font-size: 12px; line-height: 1.4; text-align: center; white-space: normal; color: var(--soft); }
 
 .print-only { display: none; }
 
@@ -281,9 +285,11 @@ del.break { white-space: normal; }
   .recognition-controls { grid-area: 2 / 1 / auto / -1; }
 }
 @media (max-width: 780px) {
-  .sheet-heading .tracking-hint, .removal + .tracking-hint:not(:has(br)) {
-    order: 1; flex-basis: 100%; max-width: none;
-  }
+  /* A row of their own. It is there even when empty, so the transcript stays in place. */
+  .tracking-hint, .removal { order: 1; flex-basis: 100%; max-width: none; min-height: 1lh; }
+  .tracking-hint:has(br) { white-space: normal; }
+  .tracking-hint br { display: none; }
+  .sheet-options { margin-left: auto; }
   :root { --inset: 16px; }
   .topbar > div { column-gap: 0; height: auto; padding-top: 8px; grid-template-columns: 1fr auto; }
   .pages { grid-column: 1/-1; grid-row: 2; justify-content: center; padding: 4px 0; }
@@ -310,6 +316,7 @@ del.break { white-space: normal; }
   .notice { line-height: 20px; }
 
   .mode-toggle { font-size: 12px; padding: 0 5px; gap: 4px; }
+  .removal { letter-spacing: -.01em; }
 }
 @media (max-width: 375px) {
   .meter { display: none; }

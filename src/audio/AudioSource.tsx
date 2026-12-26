@@ -45,12 +45,15 @@ export function Sharing({ source, capture, ended, recording, sound, stop }: {
   source: Shared; capture: Capture | null; ended: boolean; recording: boolean; sound: Sound; stop(e: MouseEvent): void
 }) {
   const before = steps[source] + ' Make sure everyone in the meeting has agreed to transcription.'
-  return <div className="notice">
-    <span role="status">{ended && !capture && 'Audio sharing ended. '}</span>
-    {!capture ? before : <>
-      {recording ? shared(source, capture.contents) + (sound && ` ${sound}.`)
-        : 'Audio is still shared, but nothing is transcribed.'}{' '}
-      <button className="link" onClick={stop}>Stop sharing</button>
-    </>}
+  // The text shown before sharing keeps its room, so the transcript doesn't move when recording starts.
+  return <div className="notice sharing" data-room={before}>
+    <div>
+      <span role="status">{ended && !capture && 'Audio sharing ended. '}</span>
+      {!capture ? before : <>
+        {recording ? shared(source, capture.contents) + (sound && ` ${sound}.`)
+          : 'Audio is still shared, but nothing is transcribed.'}{' '}
+        <button className="link" onClick={stop}>Stop sharing</button>
+      </>}
+    </div>
   </div>
 }

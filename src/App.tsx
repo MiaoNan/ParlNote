@@ -5,7 +5,7 @@ import { QuestionPrompt } from './editor/QuestionPrompt'
 import { Review, TranscriptField } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
 import { Export } from './export/Export'
-import { nextExample } from './transcript/examples'
+import { examples, nextExample } from './transcript/examples'
 import { correctedText, finalText, removalNotice, transcript, type DocumentText } from './transcript/transcript'
 import { useSpeech } from './speech/useSpeech'
 import { useCapture, type SharedAudio } from './audio/useCapture'
@@ -124,6 +124,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const [promptCollapsed, setPromptCollapsed] = useState(initial.promptCollapsed ?? false)
   const [draft, setDraft] = useState<string | null>(null)
   const prompt = draft ?? current.prompt ?? ''
+  // The question of an example keeps its room after the first edit, so the text below stays in place.
+  const sample = example || examples.some(item => item.prompt === current.prompt)
   const promptChanged = draft !== null && draft.trim() !== (current.prompt ?? '')
 
   function finishPrompt(cancel = false) {
@@ -180,13 +182,13 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
   const tracking = review && !recording
-  const showTracking = !previewing && !recording && hasPageContent
+  const showTracking = !previewing && !recording && hasText
   const reviewing = (tracking || previewing) && hasPageContent
 
   function snapshot(leaving = false) {
     return {
       id: initial.id, prompt, promptCollapsed, history: current, view, previewing, example,
-      review: review || (hasPageContent && leaving && dictated.current),
+      review: review || (hasText && leaving && dictated.current),
       duration: elapsed(), recorded: mic.recorded(), warning: mic.warning,
     }
   }
@@ -251,7 +253,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       shown.current = mic.warning
       mic.stop()
     } else if (typeof action === 'object') {
-      if (transition.current && dictated.current && hasPageContent) stage(true)
+      if (transition.current && dictated.current && hasText) stage(true)
       void session.change(action)
     } else if (action === 'print') {
       void writer.flush()
@@ -282,11 +284,13 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       setReview(false)
       setArrival('')
     }
-    if (interrupted && dictated.current && hasPageContent && !pending.current) beginReview()
+    // A teacher who is typing keeps the text field. Without it, the next letters would be shortcuts.
+    const typing = document.activeElement?.matches('.manuscript')
+    if (interrupted && dictated.current && hasText && !pending.current && !typing) beginReview()
     if (mic.phase === 'Stopped') {
       const action = transition.current
       if (action !== null) leave(action)
-      if (hasPageContent && (action === null || action === 'print')) beginReview()
+      if (hasText && (action === 'print' || (action === null && !typing))) beginReview()
       // Nothing was dictated, so what the teacher types next is not a dictation.
       if (!hasText) dictated.current = false
       transition.current = null
@@ -294,10 +298,10 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   }, [mic.phase])
 
   useEffect(() => {
-    if (!hasPageContent) {
+    if (!hasText) {
       setReview(false)
     }
-  }, [hasPageContent])
+  }, [hasText])
 
   // Only transcript edits dismiss speech warnings.
   const previousEdit = useRef({ doc, past })
@@ -393,12 +397,12 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
           </div>
         </div>
       </header>
-      <SessionBar empty={!hasSessionContent} session={session} busy={mic.busy} request={leave} />
+      <SessionBar empty={!hasSessionContent && !mic.interim} session={session} busy={mic.busy} request={leave} />
       <main className="frame">
         <Recorder mic={mic} audio={audio} onStart={exitPreview}>
           <div className="new-page">
             <button className="secondary" title="New page (N)" aria-keyshortcuts="N" aria-label="New page" onClick={event => {
-              if (index === questions.length - 1 && !hasPageContent) {
+              if (index === questions.length - 1 && !hasPageContent && !mic.interim) {
                 if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
                   event.currentTarget.animate(
                     [0, -4, 4, -3, 3, -1, 0].map(x => ({ transform: `translateX(${x}px)` })),
@@ -415,7 +419,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
           </div>
         </Recorder>
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
-        <section className="sheet" data-example={example || undefined} aria-label="Transcript workspace" lang={mic.language}>
+        <section className="sheet" data-example={sample || undefined} aria-label="Transcript workspace" lang={mic.language}>
           <div className="sheet-heading" lang="en" role="group" aria-label="Transcript tools">
             <div className="sheet-actions">
               <div className="edit-history" role="group" aria-label="Edit history">
@@ -444,11 +448,12 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
             {listening && mic.interim
               ? <div className="live" role="status" lang={mic.language}><span>{mic.interim}</span></div>
               : notice && <span className="removal" role="status" title={notice}>{notice}</span>}
-            {(showTracking || recording) && <span className="tracking-hint">
-              {recording ? <>Edit directly.<br />Changes aren’t marked.</>
+            <span className="tracking-hint">
+              {previewing || (!recording && !hasText) ? null
+                : recording ? <>Edit directly. <br />Changes aren’t marked.</>
                 : tracking ? 'Edits are marked. Select text and type to reformulate.'
                 : 'Edit the transcript directly. Changes aren’t marked.'}
-            </span>}
+            </span>
             <div className="sheet-options">
               {previewing ? <ModeToggle label="Show markup" shortcut="M" active={view === 'Markup'}
                 hint={view === 'Markup' ? 'Show the clean final text' : 'Show corrections and reformulations'}
@@ -478,8 +483,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
             ? <Review doc={doc} view={view} previewing={previewing}
                 update={(text, caret) => {
                   origin.current ??= performance.now()
-                  // A question-only page has no transcript to correct yet.
-                  dispatch({ type: hasText ? 'teach' : 'fix', text, caret })
+                  dispatch({ type: 'teach', text, caret })
                 }}
                 begin={() => { origin.current ??= performance.now() }}
                 reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />

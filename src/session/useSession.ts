@@ -44,9 +44,9 @@ export function useSession(repository: SessionRepository, initial: Start, replac
     setError('')
     try {
       if (action.type === 'delete' || action.type === 'clearAll') {
-        const session = action.type === 'clearAll'
-          ? await writer.discard('all')
-          : await writer.discard(true, action.others, action.open)
+        const session = action.type === 'delete'
+          ? await writer.discard(true, action.others, action.open)
+          : await writer.discard('all')
         replace({ session, settings: { ...writer.settings, language: session?.language ?? writer.settings.language } })
         return
       }
