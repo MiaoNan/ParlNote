@@ -31,11 +31,11 @@ ParlNote asks the browser what it can do and checks what it receives, so no vers
 ## Setup
 
 1. Choose the source beside the recording button, then the recognition mode.
-2. Select **Start recording**. The first recording may install the language pack. Wait for **Listening**.
-3. In Chrome's dialog, choose the meeting window, the tab or the screen. Turn on its audio, then share.
+2. Select **Start recording**. The first recording may install the language pack.
+3. In Chrome's dialog, choose the meeting window, the tab or the screen. Turn on its audio, then share. Recording has started when the button shows the pause sign.
 4. The bars beside the clock move when sound arrives, and the line below the toolbar says **Audio detected**.
 
-**Stop** ends the transcription and opens the review. The window stays shared but silent, so **Resume** and the next question don't ask for it again. **Stop sharing** ends that too, and so do a change of source, **New Session**, and opening another session. Chrome shows its own sharing bar the whole time.
+**Pause** ends the transcription and opens the review. The window stays shared but silent, so **Resume** and the next question don't ask for it again. **Stop sharing** ends that too, and so do a change of source, **New Session**, and opening another session. Chrome shows its own sharing bar the whole time.
 
 ## Privacy
 

@@ -7,7 +7,7 @@ import { finalText, time, type DocumentText } from '../transcript/transcript'
 type Page = { doc: DocumentText; prompt?: string; duration: () => number }
 type Snapshot = { number: number; doc: DocumentText; prompt?: string; duration: number }
 
-export function Export({ pages, language }: { pages: Page[]; language: string }) {
+export function Export({ pages, language, date }: { pages: Page[]; language: string; date: () => string }) {
   const [snapshot, setSnapshot] = useState<Snapshot[]>([])
   // The reformulation window can still change the pages in beforeprint.
   const latest = useRef(pages)
@@ -32,8 +32,8 @@ export function Export({ pages, language }: { pages: Page[]; language: string })
 
   return snapshot.length > 0 && <article className="print-only">
     <h1>{languageName(language)} Practice</h1>
-    <p>ParlNote · {new Date().toLocaleDateString('en-CA', { dateStyle: 'long' })} · Duration {time(snapshot.reduce((sum, q) => sum + q.duration, 0))}</p>
-    <p className="legend"><del>Removed</del> · <ins>Added</ins> · <span className="rewrite-source">Selected text</span> <span className="alternative">Reformulation</span></p>
+    <p>ParlNote · {new Date(date()).toLocaleDateString('en-CA', { dateStyle: 'long' })} · Duration {time(snapshot.reduce((sum, q) => sum + q.duration, 0))}</p>
+    {snapshot.some(({ doc }) => doc.edits.length > 0) && <p className="legend"><del>Removed</del> · <ins>Added</ins> · <span className="rewrite-source">Selected text</span> <span className="alternative">Reformulation</span></p>}
     {snapshot.map(({ number, doc, prompt }) => <div className="print-question" key={number}>
       <h2>Question {number}</h2>
       {prompt?.trim() && <p className="print-prompt" lang={language}>{prompt}</p>}

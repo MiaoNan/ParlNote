@@ -118,7 +118,7 @@ export async function prepareSpeech(lang: string, mode: Processing, events: Even
   let quality: Quality = 'dictation'
 
   if (mode === 'local') {
-    const unsupported = 'On-device recognition is unavailable. Add text manually or select Browser service.'
+    const unsupported = 'On-device recognition is unavailable. Type the transcript, or choose Browser service under the laptop icon.'
     if (!('processLocally' in mic) || !API.available) throw new SpeechProblem(unsupported)
     let status = await API.available(options(lang, quality))
     // Some Chrome builds offer only the short-phrase pack for some languages.

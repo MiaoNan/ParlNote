@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, HardDrive, History, Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { Session, SessionAction } from './useSession'
 import { summary, type Summary } from './model'
@@ -34,6 +34,8 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
   const [invalid, setInvalid] = useState(false)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState('')
+  // Its pencil takes the focus back when the form is gone.
+  const renamed = useRef('')
   const [deletions, setDeletions] = useState<Summary[]>([])
   const [confirmationMode, setConfirmationMode] = useState<'pending' | 'current' | 'all'>('pending')
   const clearAll = confirmationMode === 'all'
@@ -42,15 +44,23 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
   const [working, setWorking] = useState(false)
   const { writer } = session
   const repository = writer.repository
-  const current = summary(writer.session)
+  // The writer takes a new title after this is drawn, and without storage nothing draws it again.
+  const current = { ...summary(writer.session), title: session.title }
   const entries = [current, ...(rows ?? []).filter(row => row.id !== current.id)]
 
   const visible = entries.filter(row => !deletions.some(item => item.id === row.id))
   const count = deletions.length
   const includesCurrent = deletions.some(row => row.id === current.id)
 
-  function leave(open?: string) {
-    if (working) return
+  // Whatever comes next keeps a name that is still being typed.
+  async function keep() {
+    const row = entries.find(row => row.id === editing)
+    const name = dialog.current!.querySelector<HTMLInputElement>('[name=title]')?.value.trim()
+    return !row || !name || name === row.title || await update(row, name)
+  }
+
+  async function leave(open?: string) {
+    if (working || !await keep()) return
     if (count) {
       setConfirmationMode('pending')
       destination.current = open
@@ -104,40 +114,46 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
       setError('Could not read session history. Close and reopen History to try again.')
     }
   }
-  useEffect(() => {
-    dialog.current!.showModal()
-    void refresh()
+  useLayoutEffect(() => {
+    const opened = dialog.current!
+    opened.showModal()
+    // The first button would be Clear all.
+    opened.querySelector<HTMLElement>('.history-done')!.focus()
+    // Closing it returns the focus. Removing it while open would not.
+    return () => opened.close()
   }, [])
+  useEffect(() => { void refresh() }, [])
 
   async function update(row: Summary, title: string) {
     setEditing('')
     if (row.id === current.id) {
       session.setTitle(title)
-      return
+      return true
     }
     setWorking(true)
     try {
       await repository.rename(row.id, row.revision, title)
       await refresh()
+      return true
     } catch {
       setError('Could not update this session. Reopen History to check for changes and retry.')
     } finally { setWorking(false) }
   }
 
-  return <dialog className="history-dialog" ref={dialog} aria-labelledby="history-heading" onCancel={event => { event.preventDefault(); leave() }}>
+  return <dialog className="history-dialog" ref={dialog} aria-labelledby="history-heading" onCancel={event => { event.preventDefault(); leave() }}
+    // Chrome closes it by itself when Escape is pressed again and again.
+    onClose={() => { if (!dialog.current?.open) close() }}>
     <div className="history-heading">
       <h2 id="history-heading">Session history</h2>
-      <button className="clear-all" disabled={busy || working || clearAll} onClick={() => {
-        setEditing('')
+      <button className="clear-all" disabled={busy || working} onClick={() => {
         setConfirmationMode('all')
         confirmation.current!.showModal()
       }}>Clear all</button>
       <button className="primary history-done" disabled={working} onClick={() => leave()}>Done</button>
-      <button className="icon-btn" disabled={working} onClick={() => leave()} aria-label="Close history"><X size={19} /></button>
+      <button className="icon-btn" disabled={working} onClick={() => leave()} aria-label="Close history"><X size={18} /></button>
     </div>
-    <p>Sessions are stored locally in this browser. Clearing browser data may remove your saved sessions.
-      {' '}Only this browser profile and site origin can access them.</p>
-    {repository.offline && <p role="alert">Storage unavailable. Only this tab’s temporary sessions are shown.</p>}
+    {repository.offline ? <p role="alert">Storage unavailable. Only this tab’s temporary sessions are shown.</p>
+      : <p>Sessions are stored only in this browser. Clearing browser data may remove them.</p>}
     {invalid && <p role="alert">Some sessions are unreadable or incompatible. Their data was left untouched.</p>}
     {error && <p role="alert">{error}</p>}
     {count > 0 && <div className="pending-deletions" role="status">
@@ -165,7 +181,11 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
       {visible.map(row => {
         const active = row.id === writer.session.id
         return <li key={row.id} aria-current={active || undefined}>
-          {editing === row.id ? <form onSubmit={event => {
+          {editing === row.id ? <form onKeyDown={event => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+            event.preventDefault() // It ends the renaming, not the whole list.
+            setEditing('')
+          }} onSubmit={event => {
             event.preventDefault()
             const name = String(new FormData(event.currentTarget).get('title')).trim()
             if (name) void update(row, name)
@@ -178,11 +198,16 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
             <strong>{row.title}</strong>
             {active ? <span className="active-label">Current session</span> :
               <button className="link" disabled={busy} onClick={() => leave(row.id)}>Open</button>}
-            <button className="icon-btn" aria-label="Rename" title="Rename"
-              onClick={() => setEditing(row.id)}><Pencil size={15} /></button>
+            <button className="icon-btn" aria-label="Rename" title="Rename" autoFocus={row.id === renamed.current}
+              onClick={async () => {
+                if (!await keep()) return
+                renamed.current = row.id
+                setEditing(row.id)
+              }}><Pencil size={16} /></button>
             <button className="icon-btn danger" aria-label="Delete" title="Delete"
               disabled={!rows && !error}
-              onClick={() => {
+              onClick={async () => {
+                if (!await keep()) return
                 setEditing('')
                 if (active && entries.length === 1) {
                   setConfirmationMode('current')
@@ -223,7 +248,7 @@ export function SessionBar(props: Props & { empty: boolean }) {
       </div>
     </div>
     {(conflict || failed) && <div className="frame storage-warning" role="alert">
-      {conflict ? <>Another tab changed or deleted this session. Your edits are unsaved.
+      {conflict ? <>Another tab changed or deleted this session. Your edits here are not saved. To keep them, export a PDF before you reload.
         <button className="link" disabled={busy} onClick={() => {
           if (confirm('Discard unsaved changes in this tab and reload the saved version?')) request({ type: 'reload' })
         }}>Reload latest</button></> : <>Your changes may be lost when you close this tab.

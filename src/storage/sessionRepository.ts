@@ -35,6 +35,8 @@ export type Start = { session?: PracticeSession; settings: Preferences; invalid?
 export class SessionRepository {
   private temporary?: Map<string, PracticeSession>
   get offline() { return !!this.temporary }
+  // Other lessons that end with this tab.
+  hasOthers(id: string) { return [...this.temporary?.keys() ?? []].some(key => key !== id) }
 
   async start(): Promise<Start> {
     try {

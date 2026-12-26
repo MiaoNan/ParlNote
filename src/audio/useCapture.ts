@@ -38,7 +38,7 @@ export function useCapture() {
     return next
   }
 
-  return { capture: shared, ended, holds: (source: Shared) => held.current?.source === source, share, release }
+  return { capture: shared, ended, forget: () => setEnded(false), holds: (source: Shared) => held.current?.source === source, share, release }
 }
 
 export type SharedAudio = ReturnType<typeof useCapture>

@@ -13,6 +13,8 @@ export class Autosave {
   private saving?: Promise<boolean>
   private conflict = false
   private closed = false
+  // Until a save works again, the last edits are only in this tab.
+  failed = false
   private originalTitle: string
 
   constructor(
@@ -34,9 +36,12 @@ export class Autosave {
       || questions.some(q => q.prompt?.trim() || q.history.doc.text || q.history.doc.speech.length || q.recorded)
     // An empty launch (or repeated New Session) needs no history entry.
     if (used || this.pending) {
+      const updatedAt = new Date().toISOString()
       this.session = {
-        ...this.session, title, language, activeQuestionIndex: index,
-        updatedAt: new Date().toISOString(), questions: questions.map(persist),
+        ...this.session, title, language, activeQuestionIndex: index, updatedAt,
+        // A blank session may have waited for days. The lesson starts with its first words.
+        createdAt: this.session.revision || this.pending ? this.session.createdAt : updatedAt,
+        questions: questions.map(persist),
         status: questions.every(q => q.previewing) ? 'completed' : 'draft',
       }
       this.pending = true
@@ -78,9 +83,11 @@ export class Autosave {
         }
         if (settings === this.settings) this.preferencesChanged = false
       }
+      this.failed = false
       this.report(this.repository.offline ? 'Local storage unavailable' : 'Saved')
       return true
     } catch (error) {
+      this.failed = true
       this.conflict = error instanceof Conflict
       this.report(this.conflict ? 'Conflict' : 'Save failed')
       return false
@@ -101,6 +108,7 @@ export class Autosave {
       return await this.repository.removeMany([...others, { id, revision }], open)
     } catch (error) {
       this.closed = false
+      this.failed = true
       this.conflict = error instanceof Conflict
       this.report(this.conflict ? 'Conflict' : 'Save failed')
       throw error

@@ -302,7 +302,7 @@ test('an early phrase stays editable while speech arrives in 1,000 sentences', a
   await expect(review).toContainText('numéro 1000. Merci. Salut. Salut.')
 })
 
-test('resuming a long transcript offers its end at once, a short one does not', async ({ page }) => {
+test('pausing and resuming a long transcript stays in place, and offers its end when that is out of sight', async ({ page }) => {
   await fakeSpeech(page)
   const pause = page.getByRole('button', { name: 'Pause', exact: true })
   const start = page.getByRole('button', { name: /^(Start recording|Resume)$/ })
@@ -314,20 +314,385 @@ test('resuming a long transcript offers its end at once, a short one does not', 
   await expect(input).toHaveValue('Bonjour.')
   await expect(jump).toHaveCount(0)
   await page.evaluate(() => window.fake.emit(['Encore une phrase. '.repeat(200)]))
+  const surface = page.locator('.review-surface')
+  const left = (field: Locator) => field.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+  expect(await left(input)).toBeLessThan(1)
   await pause.click()
+  expect(await left(surface)).toBeLessThan(1)
   await start.click()
-  await expect(input).toBeVisible()
+  expect(await left(input)).toBeLessThan(1)
+  await expect(jump).toHaveCount(0)
+  await pause.click()
+  await surface.evaluate(el => { el.scrollTop = 500 })
+  await start.click()
   await expect(jump).toBeVisible()
-  expect(await input.evaluate(el => el.scrollTop)).toBe(0)
+  expect(await input.evaluate(el => el.scrollTop)).toBeCloseTo(500, -1)
   await jump.click()
   await expect(jump).toHaveCount(0)
   await pause.click()
+  await surface.evaluate(el => { el.scrollTop = 0 })
   await start.click()
   await expect(jump).toBeVisible()
   await input.press('ControlOrMeta+a')
   await page.keyboard.type('Oui.')
   await expect(input).toHaveValue('Oui.')
   await expect(jump).toHaveCount(0)
+})
+
+test('switching Track changes or Preview keeps the place in a long transcript', async ({ page }) => {
+  await page.goto('/')
+  const input = page.locator('textarea.manuscript')
+  const surface = page.locator('.review-surface')
+  const top = (field: Locator) => field.evaluate(el => el.scrollTop)
+  await input.fill(Array.from({ length: 80 }, (_, i) => `Voici la phrase numéro ${i + 1}.`).join(' '))
+  await input.evaluate(el => { el.scrollTop = 300 })
+  await tracking(page).check()
+  expect(await top(surface)).toBeCloseTo(300, -1)
+  await previewing(page).check()
+  expect(await top(surface)).toBeCloseTo(300, -1)
+  await previewing(page).uncheck()
+  await tracking(page).uncheck()
+  expect(await top(input)).toBeCloseTo(300, -1)
+  await previewing(page).check()
+  expect(await top(surface)).toBeCloseTo(300, -1)
+})
+
+test('the caret stays at its word when Track changes is switched', async ({ page }) => {
+  const review = await reviewed(page, 'Je vais à le cinéma. Il est tard.')
+  const input = page.locator('textarea.manuscript')
+  await correct(review, 'à le', 'au')
+  await select(review, 'est tard')
+  await page.keyboard.press('ArrowLeft')
+  await tracking(page).click()
+  await expect(input).toBeFocused()
+  await page.keyboard.type('X')
+  await expect(input).toHaveValue('Je vais à le cinéma. Il Xest tard.')
+  await tracking(page).click()
+  await expect(review).toBeFocused()
+  await page.keyboard.type('Y')
+  await expect(review.locator('ins').last()).toContainText('XY')
+  await expect(page.getByText('Question 1', { exact: true })).toBeVisible()
+})
+
+// Outside the transcript, the next letters would be shortcuts, such as N for a new page.
+test('after a click on Undo or an undo that empties the page, the next letters are text', async ({ page }) => {
+  await fakeSpeech(page)
+  const input = page.locator('textarea.manuscript')
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await input.click()
+  await page.keyboard.type('Une')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.keyboard.type(' nuit')
+  await expect(input).toHaveValue('Un nuit')
+  // A click that opens the preview and one that ends it.
+  await previewing(page).click()
+  await expect(page.locator('.review')).toHaveText('Un nuit')
+  await previewing(page).click()
+  await page.keyboard.type(' noire')
+  await expect(input).toHaveValue('Un nuit noire')
+  await input.fill('')
+  await page.keyboard.type('Un')
+  const undo = (await page.getByRole('button', { name: 'Undo' }).boundingBox())!
+  for (let i = 0; i < 30; i++) await page.mouse.click(undo.x + 10, undo.y + 10)
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  await page.keyboard.type('Un nuit')
+  await expect(input).toHaveValue('Un nuit')
+
+  await tracking(page).check()
+  await page.locator('.review').click()
+  for (const _ of 'Un nuit.') await page.keyboard.press('ControlOrMeta+z')
+  await expect(input).toBeFocused()
+  await page.keyboard.type('Rien')
+  await expect(input).toHaveValue('Rien')
+  await expect(page.getByText('Question 1', { exact: true })).toBeVisible()
+  await expect(recorder(page)).toHaveAccessibleName('Resume')
+})
+
+test('Undo puts the caret where the text changes and brings it into view', async ({ page }) => {
+  await page.goto('/')
+  const input = page.locator('textarea.manuscript')
+  await input.fill('Je suis allé au marché.')
+  await input.evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(12, 12) })
+  for (const _ of ' hier') await page.keyboard.press('x')
+  for (const _ of ' hier') await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.type(' hier')
+  await expect(input).toHaveValue('Je suis allé hier au marché.')
+  await input.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.type(' Oui')
+  await expect(input).toHaveValue('Je suis allé hier au marché. Oui')
+
+  await tracking(page).check()
+  const review = page.locator('.review')
+  await select(review, 'au marché')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.type('X')
+  await page.keyboard.press(await navigationKey(page, 'End'))
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.type('Y')
+  await expect(review.locator('ins')).toHaveText('Yau')
+
+  await tracking(page).uncheck()
+  await input.fill('Voici une phrase. '.repeat(120))
+  await input.evaluate((el: HTMLTextAreaElement) => { el.setSelectionRange(5, 5) })
+  await page.keyboard.type('X')
+  await input.evaluate((el: HTMLTextAreaElement) => { el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = el.scrollHeight })
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => input.evaluate(el => el.scrollTop)).toBeLessThan(40)
+
+  // What is in view already stays where it is, also below an empty line.
+  await input.fill(Array.from({ length: 15 }, (_, i) => `Ligne ${i + 1}.`).join('\n\n'))
+  await tracking(page).check()
+  await select(review, 'Ligne 9.')
+  await page.keyboard.press('ArrowLeft')
+  const surface = page.locator('.review-surface')
+  await surface.evaluate(el => {
+    el.scrollTop += getSelection()!.getRangeAt(0).getBoundingClientRect().top - el.getBoundingClientRect().top - 100
+  })
+  const top = await surface.evaluate(el => el.scrollTop)
+  expect(top).toBeGreaterThan(50)
+  await page.keyboard.type('X')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(review.locator('ins')).toHaveCount(0)
+  expect(await surface.evaluate(el => el.scrollTop)).toBe(top)
+})
+
+test('Escape leaves the question and keeps it, and Undo there never changes the transcript', async ({ page }) => {
+  await page.goto('/')
+  const question = page.getByRole('textbox', { name: 'Question prompt' })
+  const input = page.locator('textarea.manuscript')
+  await input.click()
+  await page.keyboard.type('Oui')
+  await question.click()
+  await page.keyboard.type('Où')
+  await page.keyboard.press('Escape')
+  await expect(question).not.toBeFocused()
+  await expect(question).toHaveValue('Où')
+
+  await question.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' va')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(question).not.toHaveValue('')
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ControlOrMeta+z')
+  await expect(question).toHaveValue('')
+  await expect(question).toBeFocused()
+  await expect(input).toHaveValue('Oui')
+})
+
+test('shortcuts work after choosing in a menu and in the question of the preview', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.reload()
+  const language = page.getByLabel('Recognition language')
+  await language.focus()
+  await language.selectOption('en-US')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByText('Question 1', { exact: true })).toBeVisible()
+  await language.selectOption('fr-FR')
+  await language.focus()
+  await page.keyboard.press('r')
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
+  await page.evaluate(() => window.fake.emit(['Bonjour.']))
+  await page.keyboard.press('r')
+  await previewing(page).check()
+  await page.getByRole('textbox', { name: 'Question prompt' }).click()
+  await page.keyboard.press('m')
+  await expect(markup(page)).toBeChecked()
+})
+
+test('turning the wheel over the question or a short transcript moves the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 560 })
+  await page.goto('/')
+  for (const field of ['#question-text', 'textarea.manuscript']) {
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.locator(field).hover()
+    await page.mouse.wheel(0, 120)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20)
+  }
+})
+
+test('turning a page from the keyboard keeps the focus on its arrow', async ({ page }) => {
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  for (const answer of ['Un.', 'Deux.', 'Trois.']) {
+    await page.locator('textarea.manuscript').fill(answer)
+    if (answer !== 'Trois.') await button('New page').click()
+  }
+  await button('Previous page').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
+  await expect(button('Previous page')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Question 1', { exact: true })).toBeVisible()
+})
+
+for (const width of [1366, 820, 390]) {
+  test(`a notice that recording has ended does not move the switches at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await fakeSpeech(page)
+    await page.evaluate(() => window.fake.emit(['Bonjour.']))
+    const places = () => page.evaluate(() => ['.mode-toggle', '.writing'].map(name =>
+      Math.round(document.querySelector(name)!.getBoundingClientRect().top)))
+    const start = await places()
+    await page.evaluate(() => window.fake.onend())
+    await expect(page.getByRole('alert')).toHaveText('Recognition ended. Continue when you’re ready.')
+    await expect(tracking(page)).toBeChecked()
+    expect(await places()).toEqual(start)
+    // The hint about marks comes back with the first edit.
+    const hint = page.getByText('Edits are marked. Select text and type to reformulate.')
+    await expect(hint).toBeHidden()
+    await page.locator('.review').press('End')
+    await page.keyboard.type(' Oui')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(hint).toBeVisible()
+    expect(await places()).toEqual(start)
+  })
+}
+
+test('the words being recognized stay on screen until Pause has turned them into text', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.evaluate(() => {
+    Object.assign(window.fake, { stop() {} })
+    window.fake.emit(['Bonjour.'], 'je vais')
+  })
+  await recorder(page).click()
+  await expect(recorder(page)).toHaveAccessibleName('Pausing…')
+  await expect(page.locator('.live')).toHaveText('je vais')
+  await page.evaluate(() => {
+    window.fake.emit(['Bonjour.', 'Je vais bien.'])
+    window.fake.onend()
+  })
+  await expect(page.locator('.live')).toHaveCount(0)
+  await expect(page.locator('.review')).toHaveText('Bonjour. Je vais bien.')
+})
+
+test('undoing Clear example brings back its marks', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Try example').dblclick()
+  const marks = page.locator('.review ins, .notes .alternative')
+  await expect(marks).toHaveCount(5)
+  await page.getByRole('button', { name: 'Clear example' }).dblclick()
+  await expect(page.locator('textarea.manuscript')).toHaveValue('')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(marks).toHaveCount(5)
+  await expect(tracking(page)).toBeChecked()
+  // Undo of a word in the question brings back no text, so nothing to mark either.
+  await page.getByRole('button', { name: 'Clear example' }).click()
+  await page.getByRole('textbox', { name: 'Question prompt' }).click()
+  await page.keyboard.type('x')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.locator('textarea.manuscript').click()
+  await page.keyboard.type('Bonjour')
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Bonjour')
+  await expect(tracking(page)).not.toBeChecked()
+  await page.getByRole('button', { name: 'New Session' }).click()
+  await page.getByText('Try example').click()
+
+  await tracking(page).uncheck()
+  await page.locator('textarea.manuscript').press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('textarea.manuscript')).not.toHaveValue('')
+  await expect(tracking(page)).not.toBeChecked()
+})
+
+test('a click on Undo or a switch keeps the word that is being composed, and the phrases after it', async ({ page, context }) => {
+  await fakeSpeech(page)
+  const input = page.locator('textarea.manuscript')
+  const keys = await context.newCDPSession(page)
+  const compose = (text: string) => keys.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  await page.evaluate(() => window.fake.emit(['Bonjour.']))
+  await input.press(await navigationKey(page, 'End'))
+  await page.keyboard.type(' Oui')
+  await compose('^')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.evaluate(() => window.fake.emit(['Bonjour.', 'Merci.']))
+  await expect(input).toHaveValue('Bonjour. Oui Merci.')
+
+  await recorder(page).click()
+  await tracking(page).click()
+  await input.press(await navigationKey(page, 'End'))
+  await compose(' bi')
+  await tracking(page).click()
+  await expect(page.locator('.review')).toHaveText('Bonjour. Oui Merci. bi')
+  await compose('en')
+  await tracking(page).click()
+  await tracking(page).click()
+  await expect(page.locator('.review ins')).toHaveText('bien')
+})
+
+test('words dragged between the transcript and the question arrive where they are dropped', async ({ page }) => {
+  await page.goto('/')
+  const input = page.locator('textarea.manuscript')
+  const question = page.getByRole('textbox', { name: 'Question prompt' })
+  await question.fill('Pourquoi ?')
+  await input.fill('Un.\nDeux.\nTrois.')
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    if (await page.evaluate(() => navigator.platform.startsWith('Mac'))) await page.waitForTimeout(550)
+    await page.mouse.move(from.x + 8, from.y - 4, { steps: 3 })
+    await page.mouse.move(to.x, to.y, { steps: 5 })
+    await page.mouse.up()
+  }
+  // From the empty line above it to its end.
+  const line = await input.evaluate((el: HTMLTextAreaElement) => {
+    el.focus()
+    el.setSelectionRange(4, 10)
+    const { left, top } = el.getBoundingClientRect()
+    const { paddingLeft, paddingTop, lineHeight } = getComputedStyle(el)
+    return { x: left + parseFloat(paddingLeft) + 15, y: top + parseFloat(paddingTop) + 2.5 * parseFloat(lineHeight) }
+  })
+  const box = (await question.boundingBox())!
+  await drag(line, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+  await expect(question).toHaveValue(/Deux\./)
+  await expect(input).toHaveValue('Un.Trois.')
+
+  await question.fill('Bonsoir')
+  await input.fill('Un deux trois quatre.')
+  await input.press(await navigationKey(page, 'Control+Home'))
+  await page.keyboard.press('Escape')
+  await tracking(page).click()
+  await question.dblclick({ position: { x: 24, y: 24 } })
+  const review = page.locator('.review')
+  const { left, y } = await spot(review, 'trois')
+  await drag({ x: box.x + 24, y: box.y + 24 }, { x: left, y })
+  await expect(review.locator('ins')).toHaveText('Bonsoirtrois')
+  await expect(review.locator('del')).toHaveText('trois')
+})
+
+test('saving a reformulation leaves the text where it is', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.evaluate(() => window.fake.emit([Array.from({ length: 80 }, (_, i) => `Phrase ${i + 1}, très courte.`).join(' ')]))
+  await recorder(page).click()
+  await reformulate(page.locator('.review'), 'Phrase 5', 'Numéro')
+  await recorder(page).click()
+  await expect(recorder(page)).toHaveAccessibleName('Pause')
+  // The caret follows the new phrase to the end.
+  await page.evaluate(() => window.fake.emit(['Encore une.']))
+  await recorder(page).click()
+  const surface = page.locator('.review-surface')
+  await surface.evaluate(el => { el.scrollTop = 0 })
+  await page.locator('.alternative').click()
+  await page.keyboard.type(' cinq')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.alternative')).toContainText('cinq')
+  expect(await surface.evaluate(el => el.scrollTop)).toBe(0)
+})
+
+test('a teacher who is typing can still read why recording has ended', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.evaluate(() => window.fake.emit(['Bonjour.']))
+  const input = page.locator('textarea.manuscript')
+  await input.press(await navigationKey(page, 'End'))
+  await page.keyboard.type(' Ou')
+  await page.evaluate(() => window.fake.onend())
+  await page.keyboard.type('i, merci.')
+  await expect(input).toHaveValue('Bonjour. Oui, merci.')
+  await expect(page.getByRole('alert')).toHaveText('Recognition ended. Continue when you’re ready.')
+  await tracking(page).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('jump to latest follows the size of the window', async ({ page }) => {
@@ -1119,6 +1484,22 @@ test('a line break added after a sentence prints the sentence once', async ({ pa
     .toEqual(['A bon.\n\n\nBonjour.', 'A bon.\n\n\nBonjour.'])
 })
 
+test('the text after a reformulation starts at the edge of the handout', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('textbox', { name: 'Transcript' }).fill('Un film triste. Il pleut.\nJe suis content.\n\nFin.')
+  await tracking(page).check()
+  const review = page.locator('.review')
+  for (const [selected, typed] of [['triste.', 'gris.'], ['pleut.', 'bruine.'], ['suis content.', 'souris.']]) {
+    await reformulate(review, selected, typed)
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  const sheet = page.locator('.print-only section .sentence')
+  // The note ends the line. A blank line that the teacher left stays.
+  expect(await sheet.first().textContent())
+    .toBe('Un film triste.gris.Il pleut.bruine.Je suis content.souris.\nFin.')
+  expect(await sheet.last().textContent()).toBe('Un film gris. Il bruine.\nJe souris.\n\nFin.')
+})
+
 test('a sentence dragged or put back beside a corrected one keeps the correction', async ({ page }) => {
   await page.goto('/')
   const field = page.getByRole('textbox', { name: 'Transcript' })
@@ -1156,8 +1537,7 @@ test('a sentence dragged or put back beside a corrected one keeps the correction
   await field.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(14, 20) })
   await page.keyboard.press('Delete')
   await expect(field).toHaveValue('Il vas bien.\n\nJe parle.\n\nFin.')
-  // The browser's own Undo, from its menu.
-  await page.evaluate(() => document.execCommand('undo'))
+  await menuUndo(page)
   await expect(field).toHaveValue('Il vas bien.\n\nOui.\n\nJe parle.\n\nFin.')
   await tracking(page).check()
   await expect(review.locator('del')).toHaveText('vas')
@@ -1169,6 +1549,83 @@ test('a sentence dragged or put back beside a corrected one keeps the correction
   await expect(field).toHaveValue('Il vas bien.\n\nJe parle.Oui.\n\nFin.')
 })
 
+// The browser's own Undo, as from its menu.
+async function menuUndo(page: Page) {
+  const keys = await page.context().newCDPSession(page)
+  await keys.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Undo', commands: ['undo'] })
+  await keys.detach()
+}
+
+test('Undo in the browser menu is the undo of the page', async ({ page }) => {
+  await fakeSpeech(page)
+  const field = page.getByRole('textbox', { name: 'Transcript' })
+  await field.click()
+  await page.keyboard.type('Un.')
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue('Un.\n\n')
+  await menuUndo(page)
+  await expect(field).toHaveValue('Un.')
+
+  // A dictated phrase stays, as with Undo in the page.
+  await page.evaluate(() => window.fake.emit(['Deux.']))
+  await menuUndo(page)
+  await expect(field).toHaveValue('Un Deux.')
+
+  // Another field with nothing left to undo leaves the transcript alone.
+  await page.getByRole('textbox', { name: 'Question prompt' }).click()
+  await page.keyboard.type('Q')
+  await menuUndo(page)
+  await menuUndo(page)
+  await expect(page.getByRole('textbox', { name: 'Question prompt' })).toHaveValue('')
+  await expect(field).toHaveValue('Un Deux.')
+})
+
+test('Undo in the browser menu works during review and brings back feedback', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Try example').click()
+  const review = page.locator('.review')
+  const marks = page.locator('.review ins, .notes .alternative')
+  await expect(marks).toHaveCount(5)
+  await review.focus()
+  await page.keyboard.press(await navigationKey(page, 'Control+Home'))
+  await page.keyboard.type('A')
+  await expect(marks).toHaveCount(6)
+  await menuUndo(page)
+  await expect(marks).toHaveCount(5)
+
+  await tracking(page).uncheck()
+  const field = page.getByRole('textbox', { name: 'Transcript' })
+  await field.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await expect(field).toHaveValue('')
+  await menuUndo(page)
+  await tracking(page).check()
+  await expect(marks).toHaveCount(5)
+})
+
+test('Enter and Backspace change only their place in the transcript', async ({ page }) => {
+  await page.goto('/')
+  const field = page.getByRole('textbox', { name: 'Transcript' })
+  await field.fill('Un.\nDeux.\nTrois.')
+  // Setting the whole text again takes too long in a long transcript.
+  await page.evaluate(() => {
+    HTMLTextAreaElement.prototype.setRangeText = () => { throw new Error('The whole text was set again.') }
+  })
+  const errors: Error[] = []
+  page.on('pageerror', error => errors.push(error))
+  await field.evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(5, 5) })
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue('Un.\n\n\n\nDeux.\n\nTrois.')
+  await page.keyboard.type('Et')
+  await expect(field).toHaveValue('Un.\n\n\n\nEtDeux.\n\nTrois.')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await expect(field).toHaveValue('Un.\n\nDeux.\n\nTrois.')
+  expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([5, 5])
+  expect(errors).toEqual([])
+})
+
 async function paste(page: Page, text: string) {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.evaluate(text => navigator.clipboard.writeText(text), text)
@@ -1177,6 +1634,8 @@ async function paste(page: Page, text: string) {
 
 async function reviewAt(page: Page, before: string, after: string) {
   await page.goto('/')
+  // The page keeps what the test wrote before.
+  if (await page.getByRole('textbox', { name: 'Transcript' }).textContent()) await page.getByRole('button', { name: 'New Session' }).click()
   await page.getByRole('textbox', { name: 'Transcript' }).fill(before + after)
   await tracking(page).check()
   const review = page.locator('.review')
@@ -1541,7 +2000,7 @@ test('a removal notice does not follow a page change, and clearing the example g
   await page.evaluate(() => window.scrollTo(0, 0))
   const box = await input.boundingBox()
   await input.fill('')
-  await expect(removal).toHaveText('Removed 3 corrections and 2 alternatives. Undo to restore.')
+  await expect(removal).toHaveText('Removed 3 corrections and 2 reformulations. Undo to restore.')
   expect(await input.boundingBox()).toEqual(box)
   await input.fill('Bonjour.')
   await expect(removal).toContainText('Removed 3 corrections')
@@ -1859,7 +2318,7 @@ test('a pause that fails warns about the last phrase, except after silence', asy
   const warning = `Recognition stopped early. ${incomplete} Check the end of the transcript.`
   for (const [error, ...notices] of [
     ['no-speech', 'No speech detected. Continue when you’re ready.'],
-    ['aborted', 'Recognition was interrupted. Continue when you’re ready.', warning],
+    ['aborted', warning, 'Recognition was interrupted. Continue when you’re ready.'],
     ['', warning],
   ]) {
     await page.evaluate(error => {
@@ -1923,7 +2382,7 @@ test('a page change does not repeat a warning that was already shown', async ({ 
   await page.clock.runFor(4000)
   await expect(alert).toContainText(incomplete)
   await record(page).click()
-  await expect(alert).toHaveText([/^Microphone access denied/, /^Recognition did not finish in time/])
+  await expect(alert).toHaveText([/^Recognition did not finish in time/, /^Microphone access denied/])
   await page.getByRole('button', { name: 'New page' }).click()
   await expect(page.getByText('Question 2', { exact: true })).toBeVisible()
   await expect(alert).toHaveCount(0)
@@ -2426,6 +2885,7 @@ test('the window stays beside its sentence and inside a small screen', async ({ 
     return { above: top - window.bottom, below: window.top - bottom, left: window.left, right: window.right }
   })
   const field = (await page.locator('.review-surface').boundingBox())!
+  await page.locator('.review-surface').evaluate(el => { el.scrollTop = 0 })
   await select(review, 'numéro 5')
   await page.keyboard.type('cinq')
   expect((await place()).below).toBeCloseTo(8, 0)
@@ -3024,7 +3484,7 @@ test('a notice about removed feedback gives way to live speech, which keeps a fu
   await page.getByRole('textbox', { name: 'Transcript' }).fill('Autre chose.')
   const tools = page.getByRole('group', { name: 'Transcript tools' })
   const notice = tools.locator('.removal')
-  await expect(notice).toHaveText('Removed an alternative. Undo to restore.')
+  await expect(notice).toHaveText('Removed a reformulation. Undo to restore.')
   await record(page).click()
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.locator('.live')).toHaveCount(0)
@@ -3052,7 +3512,7 @@ test('a notice about removed feedback gives way to live speech, which keeps a fu
     }
     // The notice gives way to the phrase and comes back after it.
     await page.evaluate(() => window.fake.emit([]))
-    await expect(notice).toHaveText('Removed an alternative. Undo to restore.')
+    await expect(notice).toHaveText('Removed a reformulation. Undo to restore.')
     expect((await tools.boundingBox())!.height).toBe(height)
   }
 })
@@ -3063,7 +3523,7 @@ test('a notice about removed feedback can be read in full at each width', async 
   await tracking(page).uncheck()
   await page.getByRole('textbox', { name: 'Transcript' }).fill('Autre chose.')
   const notice = page.locator('.removal')
-  await expect(notice).toHaveText('Removed 3 corrections and 2 alternatives. Undo to restore.')
+  await expect(notice).toHaveText('Removed 3 corrections and 2 reformulations. Undo to restore.')
   for (const width of [1366, 950, 820, 700, 390, 320]) {
     await page.setViewportSize({ width, height: 850 })
     const hidden = await notice.evaluate(el => el.scrollWidth - el.clientWidth)

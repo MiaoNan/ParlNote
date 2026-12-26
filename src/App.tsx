@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef
 import { flushSync } from 'react-dom'
 import { BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FilePlus, FileText, Keyboard, Redo2, Undo2, X } from 'lucide-react'
 import { QuestionPrompt } from './editor/QuestionPrompt'
-import { Review, TranscriptField } from './editor/Editor'
+import { Review, TranscriptField, type Place } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
 import { Export } from './export/Export'
 import { examples, nextExample } from './transcript/examples'
@@ -53,7 +53,7 @@ function PageFooter() {
         <h2 id="shortcut-title">Keyboard shortcuts</h2>
         <button className="icon-btn" aria-label="Close" onClick={() => dialog.current?.close()}><X size={18} /></button>
       </div>
-      <p>Use these shortcuts outside text fields.</p>
+      <p>Press Esc to leave a text field, then use these keys.</p>
       <dl>{shortcuts.map(([action, keys]) => <div key={action}>
         <dt>{action}</dt><dd><kbd>{keys}</kbd></dd>
       </div>)}</dl>
@@ -66,17 +66,27 @@ function PageFooter() {
   </footer>
 }
 
+// A tool used with the mouse leaves the caret in the text. Otherwise the next letters would be shortcuts.
+function keepCaret(event: React.MouseEvent) {
+  const text = document.activeElement
+  if (!(text instanceof HTMLElement) || !text.matches('.manuscript')) return
+  event.preventDefault()
+  // An accent or a word that is still being composed ends only when the focus goes.
+  text.blur()
+  text.focus({ preventScroll: true })
+}
+
 function ModeToggle({ label, shortcut, active, hint, toggle, disabled, icon }: {
   label: string
   shortcut: string
   active: boolean
   hint: string
-  toggle: () => void
+  toggle: (event: React.MouseEvent) => void
   disabled?: boolean
   icon?: React.ReactNode
 }) {
   return <button type="button" className="mode-toggle" role="switch" aria-checked={active}
-    aria-label={label} aria-keyshortcuts={shortcut} title={`${hint} (${shortcut})`} disabled={disabled} onClick={toggle}>
+    aria-label={label} aria-keyshortcuts={shortcut} title={`${hint} (${shortcut})`} disabled={disabled} onMouseDown={keepCaret} onClick={toggle}>
     {icon}<span>{label}</span>
     <span className="mode-state" aria-hidden="true">{active ? 'On' : 'Off'}</span>
   </button>
@@ -128,8 +138,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const sample = example || examples.some(item => item.prompt === current.prompt)
   const promptChanged = draft !== null && draft.trim() !== (current.prompt ?? '')
 
-  function finishPrompt(cancel = false) {
-    if (!cancel && draft !== null) dispatch({ type: 'prompt', text: draft.trim() })
+  function finishPrompt() {
+    if (draft !== null) dispatch({ type: 'prompt', text: draft.trim() })
     setDraft(null)
   }
 
@@ -137,7 +147,14 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     if (type === 'redo' && promptChanged) return
     finishPrompt()
     dispatch({ type })
+    if (!hasText && !promptChanged && tracked.current && (type === 'undo' ? past : future).at(-1)?.doc.text.trim()) setReview(true)
   }
+
+  // Every question draws the page anew. The arrow that turned it keeps the focus.
+  const [arrow] = useState(() => document.activeElement?.closest('.pages button')?.getAttribute('aria-label'))
+  useLayoutEffect(() => {
+    if (arrow) document.querySelector<HTMLElement>(`.pages [aria-label="${arrow}"]`)?.focus()
+  }, [])
 
   const [arrival, setArrival] = useState(missed)
   const [view, setView] = useState(initial.view)
@@ -148,6 +165,11 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
   const transition = useRef<Departure | null>(null)
+  const place = useRef<Place | null>(null)
+  // The caret was in the text when a click opened the preview.
+  const wrote = useRef(false)
+  // Track changes was on when the text went away. Undo and Redo bring back both.
+  const tracked = useRef(false)
   const shown = useRef('')
   // The text field is open for dictation, not because the teacher chose Fix transcript.
   const dictated = useRef(false)
@@ -156,7 +178,6 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const hasPageContent = hasText || !!prompt.trim()
   const hasSessionContent = hasPageContent || questions.some((q, i) =>
     i !== index && (q.history.doc.text.trim() || q.prompt?.trim()))
-  const notice = removalNotice(current)
 
   function elapsed() {
     return duration.current + (origin.current === null ? 0 : performance.now() - origin.current)
@@ -178,6 +199,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     // that it does not show yet would count as deleted.
     else flushSync(() => dispatch({ type: 'speech', result }))
   }, () => composing(false), settings, initial.recorded, initial.warning, audio)
+  // In the place of the hint, so that neither the switches nor the text move.
+  const status = [mic.message, removalNotice(current)].filter(Boolean).join(' ')
   const listening = mic.phase === 'Listening'
   const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
@@ -214,6 +237,10 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     if (listening) stage()
     void writer.flush()
   })
+  // The example is for practice, so it is no loss.
+  const unsaved = useEffectEvent(() => (writer.failed || writer.repository.offline)
+    && ((hasPageContent && !example) || writer.repository.hasOthers(writer.session.id)
+      || questions.some((q, i) => i !== index && !q.example && (q.history.doc.text.trim() || q.prompt?.trim()))))
   useLayoutEffect(() => {
     mounted.current = true
     const hidden = () => { if (document.hidden) flush() }
@@ -221,13 +248,20 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       window.dispatchEvent(new Event('savedraft'))
       flush()
     }
+    // A save that starts on pagehide may be too late to finish.
+    const leaving = (event: BeforeUnloadEvent) => {
+      commitDraft()
+      if (unsaved()) event.preventDefault()
+    }
     document.addEventListener('visibilitychange', hidden)
     window.addEventListener('pagehide', commitDraft)
+    window.addEventListener('beforeunload', leaving)
     window.addEventListener('beforeprint', commitDraft)
     return () => {
       mounted.current = false
       document.removeEventListener('visibilitychange', hidden)
       window.removeEventListener('pagehide', commitDraft)
+      window.removeEventListener('beforeunload', leaving)
       window.removeEventListener('beforeprint', commitDraft)
     }
   }, [writer])
@@ -298,9 +332,9 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   }, [mic.phase])
 
   useEffect(() => {
-    if (!hasText) {
-      setReview(false)
-    }
+    if (hasText) return
+    tracked.current = review
+    setReview(false)
   }, [hasText])
 
   // Only transcript edits dismiss speech warnings.
@@ -309,14 +343,16 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     const previous = previousEdit.current
     previousEdit.current = { doc, past }
     if (previous.doc === doc || previous.past === past) return
+    // Whoever is typing when recording ends would never see why, so that message stays.
+    const dismiss = () => mic.dismissWarning(interrupted && !review)
     // Removing the notice moves the page. Wait until a click that saved the edit is over.
-    if (!document.querySelector(':active')) return mic.dismissWarning()
+    if (!document.querySelector(':active')) return dismiss()
     // A disabled button gets no mouseup. Neither does a menu or a dragged word.
     const wait = new AbortController()
     for (const type of ['mouseup', 'pointerup', 'contextmenu', 'dragend']) {
       window.addEventListener(type, () => {
         wait.abort()
-        mic.dismissWarning()
+        dismiss()
       }, { signal: wait.signal })
     }
     return () => wait.abort()
@@ -332,18 +368,26 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     const target = event.target instanceof Element ? event.target : null
     if (target?.closest('dialog, [role="dialog"]')) return
     if (event.metaKey || event.ctrlKey) {
-      if (!previewing && !target?.closest('.session-bar') && event.key.toLowerCase() === 'z') {
-        event.preventDefault()
-        travel(event.shiftKey ? 'redo' : 'undo')
+      const letter = event.key.toLowerCase(), redo = letter === 'z' ? event.shiftKey : letter === 'y' && event.ctrlKey
+      if (previewing || target?.closest('.session-bar') || (letter !== 'z' && !redo)) return
+      if (target?.matches('.prompt-text')) {
+        // The browser undoes what is being typed there. A step that left the question alone is not undone from it.
+        if (promptChanged) return
+        const step = (redo ? future : past).at(-1)
+        if (!step || (step.prompt ?? '') === (current.prompt ?? '')) return event.preventDefault()
       }
+      event.preventDefault()
+      travel(redo ? 'redo' : 'undo')
       return
     }
     if (event.altKey || (event.shiftKey && event.key !== '?') || transition.current !== null) return
-    if (event.key === 'Escape' && target instanceof HTMLElement && target.matches('.manuscript')) {
+    if (event.key === 'Escape' && target instanceof HTMLElement && target.matches('.manuscript, .prompt-text')) {
       target.blur()
       return
     }
-    if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [aria-expanded="true"][aria-haspopup]')) return
+    // Arrows choose in a menu. Letters are shortcuts there too, or R would do nothing after a choice.
+    if (target?.matches('select') && event.key.length !== 1) return
+    if (target?.closest('input, textarea:not(:read-only), [contenteditable]:not([contenteditable="false"]), [aria-expanded="true"][aria-haspopup]')) return
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const direction = event.key === 'ArrowLeft' ? -1 : 1
       if (mic.busy || index + direction < 0 || index + direction >= questions.length) return
@@ -366,10 +410,26 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     button.click()
   })
 
+  // The browser's own undo, from its menu, knows neither phrases nor feedback, so the page's
+  // takes its place. Chrome keeps one stack for all fields: once another field has nothing
+  // left to undo, it would go on to the transcript.
+  const handleHistory = useEffectEvent((event: InputEvent) => {
+    if (!event.inputType.startsWith('history') || !(event.target as Element).matches('.manuscript')) return
+    event.preventDefault()
+    const active = document.activeElement
+    if (previewing || (active !== event.target && active?.matches('input, textarea'))) return
+    travel(event.inputType === 'historyUndo' ? 'undo' : 'redo')
+  })
+
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => handleShortcut(event)
+    const beforeInput = (event: InputEvent) => handleHistory(event)
     window.addEventListener('keydown', keydown)
-    return () => window.removeEventListener('keydown', keydown)
+    window.addEventListener('beforeinput', beforeInput)
+    return () => {
+      window.removeEventListener('keydown', keydown)
+      window.removeEventListener('beforeinput', beforeInput)
+    }
   }, [])
 
   return <>
@@ -412,7 +472,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                 setPageHint(value => value + 1)
               } else if (transition.current === null) leave('new')
             }}>
-              <FilePlus size={30} aria-hidden="true" />
+              <FilePlus size={24} aria-hidden="true" />
             </button>
             {pageHint > 0 && <span key={pageHint} role="status" className="page-hint"
               onAnimationEnd={() => setPageHint(0)}>You’re already on the last blank page.</span>}
@@ -422,32 +482,33 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
         <section className="sheet" data-example={sample || undefined} aria-label="Transcript workspace" lang={mic.language}>
           <div className="sheet-heading" lang="en" role="group" aria-label="Transcript tools">
             <div className="sheet-actions">
-              <div className="edit-history" role="group" aria-label="Edit history">
+              <div className="edit-history" role="group" aria-label="Edit history"
+                onMouseDown={e => { if (draft !== null) e.preventDefault(); else keepCaret(e) }}>
                 <button className="icon-btn" disabled={previewing || (!past.length && !promptChanged)} aria-label="Undo"
-                  title="Undo (Ctrl/⌘ Z)" onMouseDown={e => { if (draft !== null) e.preventDefault() }}
-                  onClick={() => travel('undo')}><Undo2 size={18} /></button>
+                  title="Undo (Ctrl/⌘ Z)" onClick={() => travel('undo')}><Undo2 size={18} /></button>
                 <button className="icon-btn" disabled={previewing || !future.length || promptChanged} aria-label="Redo"
-                  title="Redo (Ctrl/⌘ Shift Z)" onMouseDown={e => { if (draft !== null) e.preventDefault() }}
-                  onClick={() => travel('redo')}><Redo2 size={18} /></button>
+                  title="Redo (Ctrl/⌘ Shift Z)" onClick={() => travel('redo')}><Redo2 size={18} /></button>
               </div>
               {example && !previewing && <button className="example" aria-label="Clear example"
-                onClick={() => {
+                onClick={event => {
+                  if (event.detail > 1) return
                   exampleScroll.current = window.scrollY
                   setDraft(null)
                   setPromptCollapsed(false)
                   dispatch({ type: 'clear' })
                 }}>Example <X size={13} /></button>}
-              {!previewing && !recording && !hasPageContent && !example && <button className="link" onClick={() => {
+              {!previewing && !recording && !hasPageContent && !example && <button className="link" onClick={event => {
+                    if (event.detail > 1) return
                     exampleScroll.current = window.scrollY
                     setDraft(null)
                     setPromptCollapsed(false)
                     dispatch({ type: 'example', sample: nextExample() })
                     beginReview()
-                  }}><BookOpenText size={17} />Try example</button>}
+                  }}><BookOpenText size={16} />Try example</button>}
             </div>
-            {listening && mic.interim
+            {recording && mic.interim && !mic.message
               ? <div className="live" role="status" lang={mic.language}><span>{mic.interim}</span></div>
-              : notice && <span className="removal" role="status" title={notice}>{notice}</span>}
+              : status && <span key={mic.message} className="removal" role={mic.message ? 'alert' : 'status'} title={status}>{status}</span>}
             <span className="tracking-hint">
               {previewing || (!recording && !hasText) ? null
                 : recording ? <>Edit directly. <br />Changes aren’t marked.</>
@@ -466,13 +527,27 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                     if (tracking) {
                       dictated.current = false
                       setReview(false)
-                    } else if (interrupted) mic.stop()
-                    else beginReview()
+                    } else {
+                      if (interrupted) mic.stop()
+                      beginReview()
+                    }
                   }} />}
               {(recording || previewing || hasPageContent) && <ModeToggle label="Preview" shortcut="P" active={previewing && !recording}
                 icon={<Eye size={16} />} disabled={recording}
                 hint={previewing ? 'Return to editing' : 'Preview the revised text'}
-                toggle={() => previewing ? exitPreview() : leave('preview')} />}
+                toggle={event => {
+                  if (!previewing) {
+                    wrote.current = !!document.activeElement?.matches('.manuscript')
+                    return leave('preview')
+                  }
+                  flushSync(exitPreview)
+                  // The preview can't hold the caret. A click that ends it gives it back, and nothing scrolls.
+                  const text = event.detail > 0 && wrote.current && document.querySelector<HTMLElement>('.manuscript')
+                  if (!text) return
+                  const area = text.closest('.review-surface') ?? text, top = area.scrollTop
+                  text.focus({ preventScroll: true })
+                  area.scrollTop = top
+                }} />}
             </div>
           </div>
           <QuestionPrompt text={prompt} collapsed={promptCollapsed && !!prompt} locked={previewing}
@@ -480,20 +555,20 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
             change={setDraft} toggle={() => setPromptCollapsed(!promptCollapsed)} finish={finishPrompt} />
           <h2 className="section-label transcript-label" lang="en"><FileText size={16} />Transcript</h2>
           {reviewing
-            ? <Review doc={doc} view={view} previewing={previewing}
+            ? <Review place={place} doc={doc} view={view} previewing={previewing}
                 update={(text, caret) => {
                   origin.current ??= performance.now()
                   dispatch({ type: 'teach', text, caret })
                 }}
                 begin={() => { origin.current ??= performance.now() }}
                 reformulate={(range, text) => dispatch({ type: 'reformulate', range, text })} />
-            : <TranscriptField text={doc.text} update={update} composing={composing} />}
+            : <TranscriptField place={place} text={doc.text} spoken={doc.speech.length} update={update} composing={composing} />}
           <WordCount doc={doc} language={mic.language} reviewing={reviewing} previewing={previewing} />
         </section>
         <PageFooter />
       </main>
     </div>
-    <Export language={mic.language} pages={questions.map((q, i) => i === index ? { doc, prompt, duration: elapsed }
+    <Export date={() => writer.session.createdAt} language={mic.language} pages={questions.map((q, i) => i === index ? { doc, prompt, duration: elapsed }
       : { doc: q.history.doc, prompt: q.prompt, duration: () => q.duration })} />
   </>
 }

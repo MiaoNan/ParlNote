@@ -253,7 +253,13 @@ export function useSpeech(
     canResume: canResume && (source === 'microphone' || audio.holds(source)),
     phaseLabel: phase === 'Stopping' ? 'Pausing' : phase === 'Stopped' ? 'Paused' : phase,
     language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, basic, start, stop,
-    dismissWarning: () => setWarning(''),
+    dismissWarning(keepMessage = false) {
+      setWarning('')
+      if (keepMessage) return
+      // The line under the toolbar says the same. It must not take over now.
+      if (message === disconnected) audio.forget()
+      setMessage('')
+    },
     chooseMode(next: Processing) { setMode(next); resetNotice() },
     chooseLanguage(next: string) { setLanguage(next); resetNotice() },
     chooseSource: (to: Source) => afterStop(() => chooseSource(to)),

@@ -8,10 +8,10 @@
   .legend { margin: 10pt 0 18pt; }
   .print-only h3 { font: 620 9pt Inter, sans-serif; color: #50566b; margin: 9pt 0 4pt; break-after: avoid; }
   .print-only .sentence { font-size: 12pt; line-height: 1.65; white-space: pre-wrap; orphans: 2; widows: 2; }
-  .print-only del + ins { margin-left: .23em; }
+  .print-only .sentence del + ins { margin-left: .23em; }
   .print-only .alternative {
     display: block; width: fit-content; max-width: 100%; position: relative;
-    margin: 2pt 0 5pt; padding: 2pt 6pt 2pt 1.5em; border-radius: 5pt;
+    margin: 2pt 0 5pt; padding: 2pt 6pt 2pt 1.5em; border-radius: 4.5pt;
     background: var(--rewrite-bg); color: var(--rewrite); font: 500 12pt/1.4 "Source Serif", Georgia, serif;
     break-before: avoid; break-inside: avoid; overflow-wrap: anywhere;
   }
@@ -23,6 +23,6 @@
 @media print {
   .print-prompt {
     white-space: pre-wrap; overflow-wrap: anywhere; font: 500 12pt/1.5 "Source Serif", Georgia, serif;
-    padding: 8pt 10pt; background: #f8f8fc; border-left: 2pt solid var(--accent); break-after: avoid;
+    padding: 8pt 10pt; background: #f8f8fc; border-left: 2pt solid var(--accent); break-after: avoid; break-inside: avoid;
   }
 }
