@@ -14,7 +14,7 @@ ParlNote distingue les erreurs de transcription des erreurs de langue. Les trois
 | --- | --- | --- |
 | **Édition directe** (*Track changes* désactivé) | La reconnaissance vocale a mal interprété un mot. Vous pouvez le rectifier sans attribuer l’erreur à l’élève. | L’élève a dit *Lyon*, mais la transcription indique *Lille*. Remplacez *Lille* par *Lyon*. |
 | **Correction** (*Track changes* activé) | L’élève a fait une erreur de grammaire ou de vocabulaire. Les mots supprimés apparaissent en rouge et sont barrés. Les ajouts apparaissent en vert. | *Je vais à le cinéma.* → *Je vais au cinéma.* |
-| **Reformulation** (*Track changes* activé) | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît en violet sous ce passage et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
+| **Reformulation** (*Track changes* activé) | Vous souhaitez proposer une autre façon d’exprimer la même idée. Sélectionnez un passage et tapez votre texte à la place. La reformulation apparaît en vert sous ce passage et les corrections précédentes sont conservées. | *J’ai beaucoup aimé le film.* → *Le film m’a beaucoup plu.* |
 
 ## Lancer l’application en local
 

@@ -1119,6 +1119,22 @@ test('a line break added after a sentence prints the sentence once', async ({ pa
     .toEqual(['A bon.\n\n\nBonjour.', 'A bon.\n\n\nBonjour.'])
 })
 
+test('the text after a reformulation starts at the edge of the handout', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('textbox', { name: 'Transcript' }).fill('Un film triste. Il pleut.\nJe suis content.\n\nFin.')
+  await tracking(page).check()
+  const review = page.locator('.review')
+  for (const [selected, typed] of [['triste.', 'gris.'], ['pleut.', 'bruine.'], ['suis content.', 'souris.']]) {
+    await reformulate(review, selected, typed)
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))
+  const sheet = page.locator('.print-only section .sentence')
+  // The note ends the line. A blank line that the teacher left stays.
+  expect(await sheet.first().textContent())
+    .toBe('Un film triste.gris.Il pleut.bruine.Je suis content.souris.\nFin.')
+  expect(await sheet.last().textContent()).toBe('Un film gris. Il bruine.\nJe souris.\n\nFin.')
+})
+
 test('a sentence dragged or put back beside a corrected one keeps the correction', async ({ page }) => {
   await page.goto('/')
   const field = page.getByRole('textbox', { name: 'Transcript' })
@@ -1156,8 +1172,7 @@ test('a sentence dragged or put back beside a corrected one keeps the correction
   await field.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(14, 20) })
   await page.keyboard.press('Delete')
   await expect(field).toHaveValue('Il vas bien.\n\nJe parle.\n\nFin.')
-  // The browser's own Undo, from its menu.
-  await page.evaluate(() => document.execCommand('undo'))
+  await menuUndo(page)
   await expect(field).toHaveValue('Il vas bien.\n\nOui.\n\nJe parle.\n\nFin.')
   await tracking(page).check()
   await expect(review.locator('del')).toHaveText('vas')
@@ -1167,6 +1182,83 @@ test('a sentence dragged or put back beside a corrected one keeps the correction
   await field.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(20, 29) })
   await drag(4.5, 2.5)
   await expect(field).toHaveValue('Il vas bien.\n\nJe parle.Oui.\n\nFin.')
+})
+
+// The browser's own Undo, as from its menu.
+async function menuUndo(page: Page) {
+  const keys = await page.context().newCDPSession(page)
+  await keys.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Undo', commands: ['undo'] })
+  await keys.detach()
+}
+
+test('Undo in the browser menu is the undo of the page', async ({ page }) => {
+  await fakeSpeech(page)
+  const field = page.getByRole('textbox', { name: 'Transcript' })
+  await field.click()
+  await page.keyboard.type('Un.')
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue('Un.\n\n')
+  await menuUndo(page)
+  await expect(field).toHaveValue('Un.')
+
+  // A dictated phrase stays, as with Undo in the page.
+  await page.evaluate(() => window.fake.emit(['Deux.']))
+  await menuUndo(page)
+  await expect(field).toHaveValue('Un Deux.')
+
+  // Another field with nothing left to undo leaves the transcript alone.
+  await page.getByRole('textbox', { name: 'Question prompt' }).click()
+  await page.keyboard.type('Q')
+  await menuUndo(page)
+  await menuUndo(page)
+  await expect(page.getByRole('textbox', { name: 'Question prompt' })).toHaveValue('')
+  await expect(field).toHaveValue('Un Deux.')
+})
+
+test('Undo in the browser menu works during review and brings back feedback', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Try example').click()
+  const review = page.locator('.review')
+  const marks = page.locator('.review ins, .notes .alternative')
+  await expect(marks).toHaveCount(5)
+  await review.focus()
+  await page.keyboard.press(await navigationKey(page, 'Control+Home'))
+  await page.keyboard.type('A')
+  await expect(marks).toHaveCount(6)
+  await menuUndo(page)
+  await expect(marks).toHaveCount(5)
+
+  await tracking(page).uncheck()
+  const field = page.getByRole('textbox', { name: 'Transcript' })
+  await field.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await expect(field).toHaveValue('')
+  await menuUndo(page)
+  await tracking(page).check()
+  await expect(marks).toHaveCount(5)
+})
+
+test('Enter and Backspace change only their place in the transcript', async ({ page }) => {
+  await page.goto('/')
+  const field = page.getByRole('textbox', { name: 'Transcript' })
+  await field.fill('Un.\nDeux.\nTrois.')
+  // Setting the whole text again takes too long in a long transcript.
+  await page.evaluate(() => {
+    HTMLTextAreaElement.prototype.setRangeText = () => { throw new Error('The whole text was set again.') }
+  })
+  const errors: Error[] = []
+  page.on('pageerror', error => errors.push(error))
+  await field.evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(5, 5) })
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue('Un.\n\n\n\nDeux.\n\nTrois.')
+  await page.keyboard.type('Et')
+  await expect(field).toHaveValue('Un.\n\n\n\nEtDeux.\n\nTrois.')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await expect(field).toHaveValue('Un.\n\nDeux.\n\nTrois.')
+  expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([5, 5])
+  expect(errors).toEqual([])
 })
 
 async function paste(page: Page, text: string) {

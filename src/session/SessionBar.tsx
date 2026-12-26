@@ -42,7 +42,8 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
   const [working, setWorking] = useState(false)
   const { writer } = session
   const repository = writer.repository
-  const current = summary(writer.session)
+  // The writer takes a new title after this is drawn, and without storage nothing draws it again.
+  const current = { ...summary(writer.session), title: session.title }
   const entries = [current, ...(rows ?? []).filter(row => row.id !== current.id)]
 
   const visible = entries.filter(row => !deletions.some(item => item.id === row.id))

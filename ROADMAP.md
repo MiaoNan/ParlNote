@@ -7,7 +7,7 @@
 - [x] Transcribe shared audio. Choose the source in the recording toolbar, see its level, keep it across questions, and recover when sharing or recognition ends.
 - [x] Save, restore, open, rename and delete local sessions. Preserve structured speech records, teaching edits, display modes and clocks. Check revisions across tabs and fall back to memory when storage is unavailable.
 
-- [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Mark just the selected words and display the editable purple alternative directly beneath them. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
+- [x] Remove the **Reformulate** button. During review, typing over selected text opens a floating window for a reformulation. Mark just the selected words and display the editable green alternative directly beneath them. Selecting text alone changes nothing. During dictation, edits still fix the transcript.
 - [x] Simplify recording controls so **Pause** and **Stop** never appear together. Keep a clear way to resume recording or move into review.
 
 ## Recommended approach

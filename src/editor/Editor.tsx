@@ -32,6 +32,22 @@ export function TranscriptField({ text, update, composing }: {
   const replaced = useRef<Span | null>(null)
   // The field without the words that are being dragged, until they are dropped.
   const lifted = useRef<{ value: string; from: Span | null } | null>(null)
+  const settling = useRef(false)
+
+  // Change only what differs. Setting the whole text again takes a noticeable
+  // moment in a long transcript, and Enter needs its second line break each time.
+  function settleField(el: HTMLTextAreaElement, shown: string) {
+    const { start, end, delta } = changedRange(el.value, shown, el.selectionEnd)
+    const text = shown.slice(start, end + delta)
+    settling.current = true
+    el.setSelectionRange(start, end)
+    if (text) document.execCommand('insertText', false, text)
+    else document.execCommand('delete')
+    settling.current = false
+    replaced.current = null
+    // The browser refuses this inside another such command, or without the focus.
+    if (el.value !== shown) el.setRangeText(shown, 0, el.value.length, 'preserve')
+  }
 
   function commitInput(el: HTMLTextAreaElement, type = '') {
     const { value, selectionEnd } = el
@@ -51,11 +67,7 @@ export function TranscriptField({ text, update, composing }: {
     }
     if (value === display) return
     let next
-    if (type.startsWith('history')) {
-      // The browser's own undo brings back the text as it was shown.
-      const stored = (shown: string) => shown.replace(/\n\n?/g, '\n')
-      next = { text: stored(value), caret: stored(value.slice(0, selectionEnd)).length }
-    } else if (rest) {
+    if (rest) {
       // Two edits, so the feedback between the old place and the new one stays.
       const without = store(display, rest.value, rest.from, rest.from?.start ?? 0)
       update(without.text, without.caret)
@@ -64,7 +76,7 @@ export function TranscriptField({ text, update, composing }: {
     const shown = next.text.replaceAll('\n', '\n\n')
     if (shown !== value) {
       const caret = next.text.slice(0, next.caret).replaceAll('\n', '\n\n').length
-      el.setRangeText(shown, 0, value.length, 'preserve')
+      settleField(el, shown)
       el.setSelectionRange(caret, caret)
     }
     update(next.text, next.caret)
@@ -140,9 +152,9 @@ export function TranscriptField({ text, update, composing }: {
       }}
       // React's onChange misses an edit that returns to the text from before setRangeText.
       onInput={e => {
-        // Dropped or restored words stay selected. The hint is where new text ends.
+        // Dropped words stay selected. The hint is where new text ends.
         const { isComposing, inputType } = e.nativeEvent as InputEvent
-        if (!isComposing) commitInput(e.currentTarget, inputType)
+        if (!isComposing && !settling.current) commitInput(e.currentTarget, inputType)
       }} />
     {away && <button className="secondary jump" onClick={() => {
       const el = input.current!
@@ -397,9 +409,6 @@ export function Review({ doc, view, previewing, update, begin, reformulate }: {
     const el = field.current!
     function beforeInput(event: InputEvent) {
       protectMarkers(event)
-      // Chrome keeps one undo stack. Once the reformulation box has nothing left
-      // to undo, it would go on to the typing here.
-      if (event.inputType.startsWith('history') && document.activeElement !== el) event.preventDefault()
       if (/^insert(LineBreak|Paragraph)$/.test(event.inputType)) return insert(event, '\n')
       if (event.inputType !== 'insertText' && event.inputType !== 'insertFromPaste') return
       const typed = event.data ?? event.dataTransfer?.getData('text/plain')

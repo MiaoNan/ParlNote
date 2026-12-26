@@ -366,10 +366,25 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     button.click()
   })
 
+  // The browser's own undo, from its menu, knows neither phrases nor feedback, so the page's
+  // takes its place. Chrome keeps one stack for all fields: once another field has nothing
+  // left to undo, it would go on to the transcript.
+  const handleHistory = useEffectEvent((event: InputEvent) => {
+    if (!event.inputType.startsWith('history') || !(event.target as Element).matches('.manuscript')) return
+    event.preventDefault()
+    const active = document.activeElement
+    if (!previewing && (active === event.target || !active?.matches('input, textarea'))) travel(event.inputType === 'historyUndo' ? 'undo' : 'redo')
+  })
+
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => handleShortcut(event)
+    const beforeInput = (event: InputEvent) => handleHistory(event)
     window.addEventListener('keydown', keydown)
-    return () => window.removeEventListener('keydown', keydown)
+    window.addEventListener('beforeinput', beforeInput)
+    return () => {
+      window.removeEventListener('keydown', keydown)
+      window.removeEventListener('beforeinput', beforeInput)
+    }
   }, [])
 
   return <>

@@ -70,6 +70,11 @@ export function PassageText({ doc }: { doc: DocumentText }) {
         if (tail.hasChildNodes()) insertion.after(tail)
         insertion.after(suggestion)
       } else end.after(suggestion)
+      // The note already ends the line, so a space or a line break after it would show.
+      const rest = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+      rest.currentNode = suggestion.lastChild!
+      const text = rest.nextNode()
+      if (text && !text.parentElement?.closest('.blank, .break')) text.nodeValue = text.nodeValue!.replace(/^\p{Zs}*\n?/u, '')
     }
     field.current!.replaceChildren(body)
   }, [doc])
