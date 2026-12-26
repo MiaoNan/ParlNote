@@ -111,8 +111,5 @@ export function Recorder({ mic, audio, onStart, children }: {
       {problem.message}{' '}
       {problem.instead.map(switches)}
     </div>}
-    {mic.message && <div role="alert" className="notice">
-      {mic.message}
-    </div>}
   </>
 }

@@ -127,6 +127,25 @@ export function changedRange(old: string, text: string, caret = text.length) {
   return { start, end, delta }
 }
 
+// The same place in the corrected wording, or back in the transcript.
+export function across(doc: DocumentText, at: number, corrected: boolean) {
+  let shift = 0
+  for (const edit of doc.edits) {
+    if (edit.intent !== 'Correct') continue
+    const old = doc.text.slice(edit.start, edit.end)
+    const [from, to] = corrected ? [old, edit.text] : [edit.text, old]
+    const inside = at - edit.start - (corrected ? 0 : shift)
+    if (inside <= 0) break
+    if (inside < from.length) {
+      // A correction can hold a whole sentence of which one word changed.
+      const { start, end, delta } = changedRange(from, to)
+      return edit.start + (corrected ? shift : 0) + (inside <= start ? inside : inside >= end ? inside + delta : start)
+    }
+    shift += edit.text.length - old.length
+  }
+  return corrected ? at + shift : at - shift
+}
+
 export function annotate(doc: DocumentText, range: Span, intent: Intent, text: string, caret?: number, replace = range): DocumentText {
   const { start, end } = range
   let baseline = (intent === 'Reformulate' ? correctedText(doc) : doc.text).slice(start, end)
@@ -341,7 +360,7 @@ export function removalNotice({ doc, past, dismissed }: History) {
   const alternatives = removed.length - corrections
   const names = []
   if (corrections) names.push(corrections > 1 ? corrections + ' corrections' : 'a correction')
-  if (alternatives) names.push(alternatives > 1 ? alternatives + ' alternatives' : 'an alternative')
+  if (alternatives) names.push(alternatives > 1 ? alternatives + ' reformulations' : 'a reformulation')
   // Every keystroke is an undo step, so a long fix can outlast the history.
   const oldest = past[0]?.doc ?? doc
   const lost = removed.some(edit => oldest.removed.includes(edit))

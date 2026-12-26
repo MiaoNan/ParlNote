@@ -277,6 +277,11 @@ test('sharing that ends in the browser keeps the last words and never turns to t
   await expect(page.locator('.review')).toHaveText('Je vais à la gare')
   await expect(source(page)).toHaveValue('meeting')
   expect(await seen(page)).toMatchObject({ asked: 1, stops: 1, tracks: ['ended,ended'], contexts: 'closed' })
+  // The first edit takes the message away for good.
+  await page.locator('.review').press('End')
+  await page.keyboard.type('.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText('Audio sharing ended.')).toHaveCount(0)
   await recorder(page).click()
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.getByRole('alert')).toHaveCount(0)

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Autosave, type SaveStatus } from './autosave'
 import { blankQuestion, newSession, restore, type Question } from './model'
 import { InvalidSession, type Removal, type SessionRepository, type Start } from '../storage/sessionRepository'
@@ -8,18 +8,24 @@ export type SessionAction = { type: 'new' | 'clearAll' | 'retry' | 'reload' }
   | { type: 'open'; id: string }
   | { type: 'delete'; others: Removal[]; open?: string }
 
+const unreadable = 'The previous session could not be read. Its data was left untouched.'
+
 export function useSession(repository: SessionRepository, initial: Start, replace: (next: Start) => void) {
   const [status, setStatus] = useState<SaveStatus>(repository.offline ? 'Local storage unavailable'
     : initial.session ? 'Saved' : 'Not started')
   const [writer] = useState(() => new Autosave(repository, initial.session ?? newSession(initial.settings.language),
-    initial.settings, setStatus))
+    initial.settings, next => {
+      setStatus(next)
+      if (next === 'Saved') setError(old => old === unreadable ? old : '')
+    }))
   const [questions, setQuestions] = useState(() => writer.session.questions.map(restore))
   const [index, setIndex] = useState(writer.session.activeQuestionIndex)
   const [title, setTitle] = useState(writer.session.title)
+  useEffect(() => { document.title = title + ' · ParlNote' }, [title])
   const [settings, setSettings] = useState<SpeechSettings>(initial.settings)
   const [missed, setMissed] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(initial.invalid ? 'The previous session could not be read. Its data was left untouched.' : '')
+  const [error, setError] = useState(initial.invalid ? unreadable : '')
 
   function move(step: -1 | 1 | 'new', snapshot: Question, preferences: SpeechSettings, warning: string) {
     const next = questions.slice()
@@ -50,7 +56,11 @@ export function useSession(repository: SessionRepository, initial: Start, replac
         replace({ session, settings: { ...writer.settings, language: session?.language ?? writer.settings.language } })
         return
       }
-      if (action.type !== 'reload' && !await writer.flush()) return
+      if (action.type !== 'reload' && !await writer.flush()) {
+        setError(action.type === 'retry' ? 'Still not saved. Free some space or check the browser’s permissions, or export a PDF.'
+          : 'This session is not saved yet, so it stays open. Export a PDF to keep a copy.')
+        return
+      }
       if (action.type === 'retry') {
         await repository.reconnect(writer.session.id, writer.settings)
         setStatus('Saved')

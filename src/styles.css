@@ -32,8 +32,10 @@
   --rewrite-line: #accbc2;
   --red: #bf3446;
   --floating: 0 8px 30px #11132526;
-  /* Where everything in the sheet begins and ends. New page ends there too, above Edit and Preview. */
+  /* Where the text and the tools in the sheet begin. */
   --inset: 32px;
+  /* The fields, the switches and New page end here. */
+  --field-edge: calc(var(--inset) / 2);
   /* Tailwind counts in quarters of the 14px text, which gives steps of 3.5px. */
   --spacing: 4px;
 }
@@ -54,11 +56,13 @@ button svg { flex-shrink: 0; }
   font-size: 12px; line-height: 1.4; text-align: right; text-wrap: balance;
 }
 .tracking-hint:has(br) { flex-shrink: 0; white-space: nowrap; }
-/* The notice takes the place of the hint, or it would be cut off. */
+/* A notice takes the place of the hint, or it would be cut off. */
 .removal + .tracking-hint { display: none; }
 .edit-history:has(+ *)::after { content: ""; width: 1px; height: 18px; background: var(--edge); margin-left: 10px; }
 .edit-history { display: flex; align-items: center; }
 .edit-history .icon-btn { width: 32px; }
+/* A click on a disabled button would take the caret out of the text. Here the group gets it. */
+.edit-history button:disabled { pointer-events: none; }
 .pages { gap: 8px; }
 .pages button { color: var(--soft); font-size: 13px; gap: 4px; padding: 8px; }
 .pages strong { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -75,7 +79,7 @@ h2 { font-size: 16px; font-weight: 600; }
 .picker select:disabled { cursor: default; }
 .picker:has(:disabled) > svg:last-of-type { visibility: hidden; }
 .recognition-controls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
-.recognition-controls .rule { margin-right: 16px; }
+.recognition-controls .rule { margin-right: 10px; }
 .recognition-controls .basic-hint { margin-left: 4px; }
 .recording .picker { gap: 2px; padding: 8px 4px; border-radius: 6px; }
 .recording .picker > svg:last-of-type { width: 10px; height: 12px; }
@@ -90,25 +94,24 @@ h2 { font-size: 16px; font-weight: 600; }
 :is(.icon-btn, .secondary, .pages button, .session-title, .session-actions button):not(:disabled):hover { background: var(--fill); color: var(--ink); }
 :is(.icon-btn, .secondary, .pages button, .session-title, .session-actions button):not(:disabled):active { background: var(--edge); }
 .icon-btn.danger:not(:disabled):hover { color: var(--red); background: #fff0f1; }
-.link { color: var(--accent); min-height: 24px; }
+.link { color: var(--accent); min-height: 24px; font-size: 13px; }
 .link:hover, .confirm-delete button:hover { text-decoration: underline; }
 
 main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8px; }
 .toolbar, .recording, .timer, .sheet-heading { display: flex; align-items: center; }
 .toolbar, .sheet-heading { justify-content: space-between; gap: 12px; }
 .toolbar { margin-bottom: 12px; flex-wrap: wrap; }
-.new-page .secondary { border-radius: 9px; }
-.new-page { position: relative; display: flex; justify-content: flex-end; margin-right: calc(var(--inset) + 1px); }
+.new-page { position: relative; display: flex; justify-content: flex-end; margin-right: var(--field-edge); }
 .page-hint {
   position: absolute; right: 0; bottom: calc(100% + 5px); z-index: 3;
   width: max-content; max-width: 80vw; padding: 5px 10px; border-radius: 6px;
   background: var(--ink); color: white; font-size: 12px;
   pointer-events: none; user-select: none; -webkit-user-select: none;
-  animation: page-hint 1.5s ease-out forwards;
+  animation: page-hint 3s ease-out forwards;
 }
 @keyframes page-hint {
   0% { opacity: 0; }
-  12%, 70% { opacity: 1; }
+  6%, 85% { opacity: 1; }
   100% { opacity: 0; transform: translateY(-18px); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -165,11 +168,11 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8p
   border-radius: 14px; background: #fff; border: 1px solid var(--edge); box-shadow: 0 3px 14px #22255406;
 }
 .sheet-heading {
-  flex: none; padding: 10px var(--inset); border-bottom: 1px solid var(--line);
+  flex: none; padding: 10px calc(var(--field-edge) - 1px) 10px var(--inset); border-bottom: 1px solid var(--line);
   border-radius: 14px 14px 0 0; background: #f9fafc;
 }
 .sheet-actions:has(.edit-history) { margin-left: -7px; }
-.example { gap: 4px; padding: 4px 8px; font-size: 12px; color: var(--muted); background: #edeef4; border-radius: 20px; }
+.example { gap: 4px; padding: 4px 8px; font-size: 12px; color: var(--soft); background: #edeef4; border-radius: 20px; }
 .example:hover { color: var(--ink); }
 /* Reserve room for the toolbars, a one-line question, word count and footer. */
 .writing {
@@ -180,7 +183,7 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8p
 .manuscript {
   width: 100%; min-height: 0; flex: 1;
   padding: 24px var(--inset);
-  line-height: 1.85; overflow: auto; scroll-padding: 20px; overscroll-behavior: contain;
+  line-height: 1.85; overflow: auto; scroll-padding: 20px;
   resize: none; overflow-anchor: none; tab-size: 4;
 }
 .manuscript:focus { outline: none; }
@@ -191,9 +194,10 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8p
 .review del + ins { margin-left: .23em; }
 .annotated { overflow: clip; background: #f3f7fa; }
 .review-surface {
-  position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain;
+  position: absolute; inset: 0; overflow: auto;
   scroll-padding: 20px; overflow-anchor: none;
 }
+.review-surface:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .review-surface .review { min-height: 100%; overflow: visible; }
 .rewrite-source {
   color: #5e706b; background: #ecf3f1; border-radius: 4px;
@@ -212,7 +216,7 @@ ins .rewrite-source { color: #456e60; }
 }
 .notes .alternative {
   display: block; position: absolute; width: max-content; margin: 0;
-  white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 7px; pointer-events: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 6px; pointer-events: auto;
   padding: 3px 9px 3px 1.5em; background: var(--rewrite-bg);
 }
 .notes .alternative::before {
@@ -226,6 +230,7 @@ ins .rewrite-source { color: #456e60; }
 .notes .alternative:focus-visible { outline: 2px solid var(--rewrite); }
 .review ::selection, .review::selection, .manuscript::selection { background: #dcd9ff; color: inherit; }
 ::highlight(reformulating), .reformulation textarea::selection { background: var(--rewrite-hover); }
+::highlight(reformulating) { color: var(--rewrite); }
 .reformulation {
   --accent: var(--rewrite);
   --edge: var(--rewrite-line);
@@ -260,10 +265,13 @@ del.break { white-space: normal; }
 .live {
   display: flex; justify-content: flex-end; color: var(--soft);
   font: italic 16px/1.4 "Source Serif", Georgia, serif;
+  margin-left: -10px; padding-left: 10px;
+  mask-image: linear-gradient(to right, transparent, #000 10px);
 }
 /* Keep the newest words visible when the phrase exceeds the available width. */
 .live span { flex: none; margin-right: auto; }
 .removal { font-size: 12px; line-height: 1.4; text-align: center; white-space: normal; color: var(--soft); }
+.removal[role=alert] { color: var(--ink); }
 
 .print-only { display: none; }
 
@@ -316,7 +324,7 @@ del.break { white-space: normal; }
   .notice { line-height: 20px; }
 
   .mode-toggle { font-size: 12px; padding: 0 5px; gap: 4px; }
-  .removal { letter-spacing: -.01em; }
+  .removal { letter-spacing: -.02em; }
 }
 @media (max-width: 375px) {
   .meter { display: none; }
@@ -327,6 +335,8 @@ del.break { white-space: normal; }
 /* Contrast themes drop backgrounds and shadows, which mark these states everywhere else. */
 @media (forced-colors: active) {
   .mode-toggle[aria-checked=true] { border: 2px solid; }
+  .history-dialog, .shortcuts, .recording .primary { border: 1px solid; }
+  .meter i { forced-color-adjust: none; background: CanvasText; }
   .primary:is(:disabled, [aria-disabled=true]) { color: GrayText; }
   .writing .manuscript:focus, .reformulation textarea:focus { outline: 2px solid; outline-offset: -2px; }
 }
@@ -353,7 +363,7 @@ del.break { white-space: normal; }
 .page-footer > button { min-height: 32px; gap: 6px; }
 .page-footer > button:hover { color: var(--accent); }
 .shortcuts dl > div { padding-block: 10px; border-top: 1px solid var(--line); font-size: 13px; }
-.shortcuts kbd { white-space: nowrap; background: var(--fill); padding: 3px 6px; border-radius: 5px; font-size: 12px; }
+.shortcuts kbd { white-space: nowrap; background: var(--fill); padding: 3px 6px; border-radius: 4px; font-size: 12px; }
 .history-dialog, .shortcuts {
   margin: auto; width: min(610px, 94vw); max-height: 84dvh; padding: 20px 24px 24px;
   border-radius: 8px; color: var(--ink); box-shadow: var(--floating);
@@ -361,11 +371,17 @@ del.break { white-space: normal; }
 .shortcuts { width: min(460px, 94vw); }
 .shortcuts p { margin: 2px 0 12px; color: var(--muted); font-size: 13px; }
 .shortcuts h3 { margin: 12px 0 6px; font-size: 14px; font-weight: 600; }
+/* The heading and the marked deletions stay above the row with the focus. */
+.history-dialog { scroll-padding-top: 52px; }
+.history-dialog:has(> .pending-deletions) { scroll-padding-top: 100px; }
 .history-dialog::backdrop, .shortcuts::backdrop { background: #20233745; }
 .history-heading .clear-all { margin-left: auto; color: var(--red); font-size: 13px; padding: 6px; }
 .history-heading .clear-all:hover { background: #fff0f1; }
+.history-heading, .shortcuts > div:first-child {
+  position: sticky; top: -20px; z-index: 1; margin: -20px -24px 0; padding: 20px 24px 8px; background: white;
+}
 .history-done { height: 32px; padding-inline: 12px; }
-.pending-deletions { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 8px; border-radius: 6px; background: #fff4f5; font-size: 13px; }
+.pending-deletions { position: sticky; top: 44px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 8px; border-radius: 6px; background: #fff4f5; font-size: 13px; }
 .history-dialog.deletion-dialog { width: min(410px, 92vw); overflow-wrap: anywhere; }
 .deletion-dialog .confirm-delete { justify-content: flex-end; }
 @media (max-width: 440px) {
@@ -382,7 +398,7 @@ del.break { white-space: normal; }
 .history-row strong, .history-dialog input { flex: 1; overflow-wrap: anywhere; }
 .history-row strong { font-size: 14px; font-weight: 600; }
 .active-label { color: var(--accent); font-size: 12px; padding: 0 8px; }
-.history-row .link, .history-dialog form button { padding: 0 8px; }
+.history-row .link, .history-dialog form button { padding: 0 8px; font-size: 13px; }
 .history-row .link, .history-dialog form button, .confirm-delete button { min-height: 32px; }
 .history-data, .history-date { font-size: 12px; color: var(--soft); margin-top: 4px; }
 .history-date { color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 16px; }
@@ -396,6 +412,7 @@ del.break { white-space: normal; }
   .session-actions button { padding: 4px; font-size: 12px; }
   .save-status { white-space: normal; }
   .history-dialog { padding: 12px; }
+  .history-heading { top: -12px; margin: -12px -12px 0; padding: 12px 12px 8px; }
   .history-dialog li { padding: 12px 8px; }
   .history-row .icon-btn { width: 28px; }
   main { padding-top: 8px; }
@@ -405,7 +422,6 @@ del.break { white-space: normal; }
   display: flex; align-items: center; gap: 7px;
   font-size: 14px; font-weight: 650; color: var(--soft); letter-spacing: -.01em;
 }
-.sheet { --field-edge: calc(var(--inset) / 2); }
 .section-label > svg { color: var(--muted); }
 .question-prompt {
   flex: none; margin: 12px var(--field-edge) 0;
@@ -417,7 +433,7 @@ del.break { white-space: normal; }
 .prompt-text {
   display: block; width: 100%; max-height: min(180px, 20dvh); overflow: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font: 460 19px/1.5 "Source Serif", Georgia, serif;
-  margin-top: 5px; overscroll-behavior: contain; field-sizing: content; resize: none;
+  margin-top: 5px; field-sizing: content; resize: none;
   padding: 10px var(--field-edge); color: #393554;
   background: #f6f5ff; outline: none;
 }
@@ -425,9 +441,9 @@ del.break { white-space: normal; }
 .prompt-text::placeholder { color: var(--muted); opacity: 1; }
 .transcript-label { margin: 12px var(--field-edge) 5px; min-height: 28px; color: var(--ink); }
 .writing { margin: 0 var(--field-edge); }
-.writing .manuscript { padding: 10px var(--field-edge) 20px; border-radius: 9px; background: #f3f7fa; }
+.writing .manuscript { padding: 10px var(--field-edge) 20px; border-radius: 8px; background: #f3f7fa; }
 .prompt-text, .writing {
-  border-radius: 9px; outline: 1px solid #cbd0de;
+  border-radius: 8px; outline: 1px solid #cbd0de;
   transition: outline-color .15s, box-shadow .15s;
 }
 .prompt-text { outline-color: #cec9ef; }
@@ -439,13 +455,15 @@ del.break { white-space: normal; }
 }
 .writing:has(.manuscript[aria-readonly=true]), .prompt-text:read-only { outline: none; }
 @media (max-width: 600px) {
-  .sheet { --field-edge: 9px; }
+  :root { --field-edge: 9px; }
   .question-prompt { margin-top: 6px; }
   .prompt-text { font-size: 17px; max-height: 16dvh; margin-top: 3px; padding-block: 7px; }
   .transcript-label { margin-block: 8px 3px; }
   .writing .manuscript { padding-top: 5px; }
   .sheet-heading, .sheet-heading > div { gap: 5px; }
   .edit-history:has(+ *)::after { margin-left: 3px; }
+  /* Its faded end is five pixels wide at least, and must not lie over the button beside it. */
+  .live { margin-left: -5px; padding-left: 5px; }
   .sheet-actions .example { padding: 6px; font-size: 0; gap: 0; }
   .sheet-options .mode-toggle:has(svg) span:not(.mode-state) { display: none; }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compare } from '../src/comparison/compare'
-import { annotate, cleanText, documentText, draftOf, draftOver, exampleDocument, fix, handout, history, passages, removalNotice, teach, transcript, type DocumentText, type History } from '../src/transcript/transcript'
+import { across, annotate, cleanText, correctedText, documentText, draftOf, draftOver, exampleDocument, fix, handout, history, passages, removalNotice, teach, transcript, type DocumentText, type History } from '../src/transcript/transcript'
 
 // Only the handout passages that carry feedback.
 function annotated(doc: DocumentText) {
@@ -102,14 +102,14 @@ describe('continuous transcript', () => {
     state = heard(replace(state, 'du f', 'du pain'), 'Oui.')
     expect(removalNotice(state)).toBe(correction)
     state = replace(state, 'aimé', 'adoré')
-    expect(removalNotice(state)).toBe('Removed a correction and an alternative. Undo to restore.')
+    expect(removalNotice(state)).toBe('Removed a correction and a reformulation. Undo to restore.')
     state = transcript(state, { type: 'undo' })
     expect(removalNotice(state)).toBe(correction)
     state = transcript(transcript(state, { type: 'undo' }), { type: 'undo' })
     expect(removalNotice(state)).toBe('')
     expect(removalNotice(transcript(state, { type: 'redo' }))).toBe(correction)
     const cleared = transcript(state, { type: 'fix', text: '' })
-    expect(removalNotice(cleared)).toBe('Removed 3 corrections and 2 alternatives. Undo to restore.')
+    expect(removalNotice(cleared)).toBe('Removed 3 corrections and 2 reformulations. Undo to restore.')
   })
 
   it('forgets a dismissed notice until redo removes the feedback again', () => {
@@ -632,5 +632,25 @@ describe('typing over a selection', () => {
     expect(save(undone, '')).toBe(undone)
     expect(save(undone, "beaucoup aimé")).toBe(undone)
     expect(transcript(undone, { type: 'redo' }).doc).toEqual(saved.doc)
+  })
+})
+
+describe('the caret between the transcript and the corrected wording', () => {
+  const doc = teach(documentText('Je vais à le cinéma. Il est tard.'), 'Je vais au cinéma. Il est tard.', 10)
+
+  it.each([
+    ['before a correction', 'Je |vais'],
+    ['after it, in the same sentence', 'ciné|ma.'],
+    ['in a later sentence', 'est| tard'],
+    ['at the end', 'tard.|'],
+  ])('stays %s', (_, words) => {
+    const at = (text: string) => text.indexOf(words.replace('|', '')) + words.indexOf('|')
+    const corrected = correctedText(doc)
+    expect(across(doc, at(doc.text), true)).toBe(at(corrected))
+    expect(across(doc, at(corrected), false)).toBe(at(doc.text))
+  })
+
+  it('goes to the start of the words that were corrected', () => {
+    expect(correctedText(doc).slice(0, across(doc, 'Je vais à l'.length, true))).toMatch(/^Je vais a?$/)
   })
 })
