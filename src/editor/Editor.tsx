@@ -5,6 +5,20 @@ import { movesWithText, moveWithText, positionNotes } from './annotations'
 import { annotatedText } from '../comparison/PassageText'
 import { changedRange, correctedText, draftOf, draftOver, finalText, type DocumentText, type Draft, type Edit, type Span, type View } from '../transcript/transcript'
 
+// The field shows every line break twice. This is what to store after an edit there.
+// Comparing the texts can take a pasted break for half of a shown one, so the
+// replaced selection is used where it explains the edit.
+function store(old: string, value: string, replaced: Span | null, caret: number) {
+  const fits = replaced && value.length - old.length >= replaced.start - replaced.end
+    && value.startsWith(old.slice(0, replaced.start)) && value.endsWith(old.slice(replaced.end))
+  const { start, end } = fits ? replaced : changedRange(old, value, caret)
+  // Removing either half of a displayed break removes the whole paragraph break.
+  const before = old.slice(0, start).replace(/\n\n?/g, (part, at) =>
+    part.length === 2 || (start === end && at === start - 1) ? '\n' : '')
+    + value.slice(start, end + value.length - old.length)
+  return { text: before + old.slice(end).replace(/\n\n?/g, part => part.length === 2 ? '\n' : ''), caret: before.length }
+}
+
 export function TranscriptField({ text, update, composing }: {
   text: string
   update: (text: string, caret: number) => void
@@ -15,23 +29,56 @@ export function TranscriptField({ text, update, composing }: {
   const display = text.replaceAll('\n', '\n\n')
   const initial = useRef(display)
 
-  function commitInput(el: HTMLTextAreaElement) {
-    const value = el.value
+  const replaced = useRef<Span | null>(null)
+  // The field without the words that are being dragged, until they are dropped.
+  const lifted = useRef<{ value: string; from: Span | null } | null>(null)
+
+  function commitInput(el: HTMLTextAreaElement, type = '') {
+    const { value, selectionEnd } = el
+    const from = replaced.current, rest = lifted.current
+    replaced.current = lifted.current = null
+    if (type === 'deleteByDrag') {
+      // Chrome drops the words next. A change to the field before that would lose the place.
+      lifted.current = { value, from }
+      setTimeout(() => {
+        if (!lifted.current) return
+        // They went somewhere else, so this was a deletion.
+        lifted.current = null
+        replaced.current = from
+        commitInput(el)
+      })
+      return
+    }
     if (value === display) return
-    const { start, end, delta } = changedRange(display, value, el.selectionEnd)
-    const inserted = value.slice(start, end + delta)
-    // Removing either half of a displayed break removes the whole paragraph break.
-    const prefix = display.slice(0, start).replace(/\n\n|\n/g, part =>
-      part.length === 2 || start === end ? '\n' : '')
-    const suffix = display.slice(end).replace(/\n\n|\n/g, part => part.length === 2 ? '\n' : '')
-    const next = prefix + inserted + suffix
-    const shown = next.replaceAll('\n', '\n\n')
+    let next
+    if (type.startsWith('history')) {
+      // The browser's own undo brings back the text as it was shown.
+      const stored = (shown: string) => shown.replace(/\n\n?/g, '\n')
+      next = { text: stored(value), caret: stored(value.slice(0, selectionEnd)).length }
+    } else if (rest) {
+      // Two edits, so the feedback between the old place and the new one stays.
+      const without = store(display, rest.value, rest.from, rest.from?.start ?? 0)
+      update(without.text, without.caret)
+      next = store(rest.value, value, from, selectionEnd)
+    } else next = store(display, value, from, selectionEnd)
+    const shown = next.text.replaceAll('\n', '\n\n')
     if (shown !== value) {
-      const caret = (prefix + inserted).replaceAll('\n', '\n\n').length
+      const caret = next.text.slice(0, next.caret).replaceAll('\n', '\n\n').length
       el.setRangeText(shown, 0, value.length, 'preserve')
       el.setSelectionRange(caret, caret)
     }
-    update(next, prefix.length + inserted.length)
+    update(next.text, next.caret)
+  }
+
+  // Text leaves the field with the breaks it is stored with, so it comes back the same way.
+  function carry({ value, selectionStart, selectionEnd }: HTMLTextAreaElement, data: DataTransfer) {
+    data.setData('text/plain', value.slice(selectionStart, selectionEnd).replaceAll('\n\n', '\n'))
+  }
+
+  function copy(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    if (e.currentTarget.selectionStart === e.currentTarget.selectionEnd) return
+    e.preventDefault()
+    carry(e.currentTarget, e.clipboardData)
   }
   const [away, setAway] = useState(false)
 
@@ -41,9 +88,15 @@ export function TranscriptField({ text, update, composing }: {
   }
 
   useLayoutEffect(() => {
+    const el = input.current!
     const observer = new ResizeObserver(follow)
-    observer.observe(input.current!)
-    return () => observer.disconnect()
+    observer.observe(el)
+    const note = () => { replaced.current = { start: el.selectionStart, end: el.selectionEnd } }
+    el.addEventListener('beforeinput', note)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('beforeinput', note)
+    }
   }, [])
 
   useLayoutEffect(() => {
@@ -71,22 +124,25 @@ export function TranscriptField({ text, update, composing }: {
   return <div className="writing">
     <textarea ref={input} aria-label="Transcript" className="manuscript"
       defaultValue={initial.current} placeholder="Start recording or type here…"
-      onCopy={e => {
-        const { value, selectionStart, selectionEnd } = e.currentTarget
-        if (selectionStart === selectionEnd) return
-        e.preventDefault()
-        e.clipboardData.setData('text/plain', value.slice(selectionStart, selectionEnd).replaceAll('\n\n', '\n'))
+      onCopy={copy}
+      onCut={e => {
+        copy(e)
+        if (e.defaultPrevented) document.execCommand('delete')
       }}
+      onDragStart={e => carry(e.currentTarget, e.dataTransfer)}
       onScroll={follow}
       onCompositionStart={() => composing(true)}
       onCompositionEnd={e => {
+        // The selection noted last is that of the unfinished word.
+        replaced.current = null
         commitInput(e.currentTarget)
         composing(false)
       }}
       // React's onChange misses an edit that returns to the text from before setRangeText.
       onInput={e => {
         // Dropped or restored words stay selected. The hint is where new text ends.
-        if (!(e.nativeEvent as InputEvent).isComposing) commitInput(e.currentTarget)
+        const { isComposing, inputType } = e.nativeEvent as InputEvent
+        if (!isComposing) commitInput(e.currentTarget, inputType)
       }} />
     {away && <button className="secondary jump" onClick={() => {
       const el = input.current!
@@ -260,8 +316,9 @@ function Reformulation({ draft, field, surface, input, begin, close, cancel }: {
     el.setSelectionRange(draft.caret, draft.caret)
     el.focus()
     CSS.highlights.set('reformulating', new Highlight(sourceRange()))
-    // A notice above the transcript moves it by making it shorter.
+    // A notice above the transcript moves it by making it shorter or the page longer.
     const resized = new ResizeObserver(place)
+    resized.observe(document.body)
     resized.observe(surface.current!)
     resized.observe(field.current!)
     window.addEventListener('resize', place)

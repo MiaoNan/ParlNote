@@ -10,10 +10,13 @@ function matchesLatin(text: string, target: string) {
   }
   const overall = detectAll(text)[0]
   if (overall && overall.lang !== 'fr' && overall.lang !== 'en' && overall.accuracy >= 0.8) return false
+  // An accent speaks for French, even where the scores lean the other way. That
+  // lets through English with a word such as café, but losing French is worse.
+  if (target === 'fr' && /[àâçéèêëîïôùûœ]/i.test(text)) return true
   const [best, other] = detectAll(text, { only: ['fr', 'en'] })
   if (!best || best.lang === target) return true
   // Require a clear lead over the requested language before discarding speech.
-  return best.accuracy < 0.05 || best.accuracy < (other?.accuracy ?? 0) * 1.5
+  return best.accuracy < 0.05 || best.accuracy < (other?.accuracy ?? 0) * 1.75
 }
 
 export function speechFilter(locale: string) {
