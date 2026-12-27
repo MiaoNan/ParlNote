@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Capture } from './capture'
 
 // Quiet speech measured about 0.015. Silence from a shared window is exactly 0.
@@ -32,23 +32,17 @@ export function watchLevel(track: MediaStreamTrack, report: (level: number | nul
 
 export type Sound = '' | 'Waiting for audio' | 'Audio detected' | 'No audio detected' | 'Audio muted by the browser'
 
-// The loudness goes straight to the element. Only a changed description renders.
 export function useLevel(capture: Capture | null, active: boolean) {
-  const meter = useRef<HTMLSpanElement>(null)
   const [sound, setSound] = useState<Sound>('')
   const [missing, setMissing] = useState(false)
   useEffect(() => {
     if (!capture || !active) return
     const { track } = capture
-    const element = meter.current
-    const show = (level: number) => element?.style.setProperty('--level', level.toFixed(2))
     let since = performance.now()
     let muted = false
     setSound('Waiting for audio')
     const stop = watchLevel(track, level => {
       const now = performance.now()
-      // From -60 dB, about silence, to 0 dB.
-      show(level ? Math.max(0, 1 + Math.log10(level) / 3) : 0)
       // Not measured is not silent, and a track that comes back gets the full time again.
       if (level === null || (muted && !track.muted)) since = now
       muted = track.muted
@@ -62,10 +56,9 @@ export function useLevel(capture: Capture | null, active: boolean) {
     })
     return () => {
       stop()
-      show(0)
       setSound('')
       setMissing(false)
     }
   }, [capture, active])
-  return { meter, sound, missing }
+  return { sound, missing }
 }

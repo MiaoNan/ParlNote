@@ -1,4 +1,4 @@
-import type { MouseEvent, Ref } from 'react'
+import type { MouseEvent } from 'react'
 import { AppWindow, ChevronDown, Mic, MonitorSpeaker, Users, type LucideIcon } from 'lucide-react'
 import type { Capture, Contents, Shared, Source } from './capture'
 import type { Sound } from './level'
@@ -27,12 +27,6 @@ export function SourcePicker({ source, locked, choose }: { source: Source; locke
       {Object.entries(about).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
     </select>
   </label>
-}
-
-export function Meter({ level, sound }: { level: Ref<HTMLSpanElement>; sound: Sound }) {
-  return <span className="meter" ref={level} data-live={sound === 'Audio detected'} role="img" aria-label={'Audio level. ' + (sound || 'Not measured')} title={sound}>
-    <i /><i /><i /><i />
-  </span>
 }
 
 function shared(source: Shared, contents: Contents) {

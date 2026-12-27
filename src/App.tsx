@@ -437,7 +437,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       <header className="topbar">
         <div className="frame">
           <div className="flex items-center gap-5">
-            <h1><img src="/mark.svg" alt="" />ParlNote</h1>
+            <h1><img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />ParlNote</h1>
             <span className="rule" />
             <Language mic={mic} locked={previewing} />
           </div>

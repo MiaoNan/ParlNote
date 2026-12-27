@@ -13,6 +13,7 @@ type Meeting = {
   starts: string[]
   stops: number
   contexts: AudioContext[]
+  audible?: boolean
   // Holds the language check, the picker or the end of recognition until go().
   hold(step: 'check' | 'pick' | 'end'): void
   go(): void
@@ -61,6 +62,7 @@ async function fakeMeeting(page: Page) {
         open()
       },
       volume(level) {
+        meeting.audible = undefined
         volume = level
         if (gain) gain.gain.value = level
       },
@@ -138,6 +140,16 @@ async function fakeMeeting(page: Page) {
         clearInterval.call(window, id)
       },
       AudioContext: class extends Context {
+        // Wait for actual samples before fast-forwarding the silence timer.
+        createAnalyser() {
+          const analyser = super.createAnalyser()
+          const read = analyser.getFloatTimeDomainData.bind(analyser)
+          analyser.getFloatTimeDomainData = samples => {
+            read(samples)
+            meeting.audible = samples.some(value => Math.abs(value) > .003)
+          }
+          return analyser
+        }
         constructor() {
           super()
           meeting.contexts.push(this)
@@ -191,7 +203,7 @@ test('a shared meeting is transcribed, paused, resumed and carried to the next q
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(notice(page)).toHaveText('Meeting Audio is shared. Audio detected. Stop sharing')
   expect((await text(page).boundingBox())!.y).toBe(top)
-  await expect.poll(() => page.locator('.meter').evaluate(meter => +getComputedStyle(meter).getPropertyValue('--level'))).toBeGreaterThan(.5)
+  await expect(page.locator('.timer .recording-wave')).toBeVisible()
   await expect(source(page)).toBeDisabled()
   await say(page, 'Je vais à Paris.', 'Demain')
   await expect(text(page)).toHaveValue('Je vais à Paris.')
@@ -476,7 +488,7 @@ test('silence is reported once, with ways out, and a pause for thought is not', 
   await expect(missing(page)).toHaveCount(0)
   await expect(notice(page)).toContainText('Audio detected.')
   await page.evaluate(() => window.meeting.volume(0))
-  await expect(page.locator('.meter')).toHaveAttribute('style', '--level: 0.00;')
+  await expect.poll(() => page.evaluate(() => window.meeting.audible)).toBe(false)
   await page.clock.fastForward(30_000)
   await expect(notice(page)).toHaveText('Meeting Audio is shared. No audio detected. Stop sharing')
   await expect(missing(page)).toHaveCount(0)
@@ -490,7 +502,7 @@ test('the page does not move under a pressed mouse button when sound arrives', a
   await text(page).hover()
   await page.mouse.down()
   await page.evaluate(() => window.meeting.volume(.3))
-  await expect(page.locator('.meter')).not.toHaveAttribute('style', '--level: 0.00;')
+  await expect.poll(() => page.evaluate(() => window.meeting.audible)).toBe(true)
   await page.clock.runFor(500)
   await expect(missing(page)).toBeVisible()
   await page.mouse.up()
@@ -513,7 +525,6 @@ test('silence is not reported when words arrive or the level cannot be measured'
     context.resume = async () => {}
     return context.suspend()
   }, on)
-  const meter = page.locator('.meter')
   await recorder(page).click()
   await expect(notice(page)).toContainText('Waiting for audio.')
   await measure(false)
@@ -523,10 +534,10 @@ test('silence is not reported when words arrive or the level cannot be measured'
   await page.evaluate(() => window.meeting.volume(.3))
   await measure(true)
   await expect(notice(page)).toContainText('Audio detected.')
-  await expect(meter).not.toHaveAttribute('style', '--level: 0.00;')
+  await expect(page.locator('.timer .recording-wave')).toBeVisible()
   await measure(false)
   await expect(notice(page)).toHaveText('Meeting Audio is shared. Stop sharing')
-  await expect(meter).toHaveAttribute('style', '--level: 0.00;')
+  await expect(missing(page)).toHaveCount(0)
 })
 
 test('a muted track is named and offers ways out', async ({ page }) => {
@@ -548,7 +559,7 @@ test('a muted track is named and offers ways out', async ({ page }) => {
   await page.evaluate(() => window.meeting.volume(.3))
   await expect(notice(page)).toContainText('Audio detected.')
   await page.evaluate(() => window.meeting.volume(0))
-  await expect(page.locator('.meter')).toHaveAttribute('style', '--level: 0.00;')
+  await expect.poll(() => page.evaluate(() => window.meeting.audible)).toBe(false)
   await mute(true)
   await page.clock.fastForward(13_000)
   await expect(missing(page)).toContainText('Audio muted by the browser. Check the sound in the meeting.')

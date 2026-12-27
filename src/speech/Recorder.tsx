@@ -1,10 +1,10 @@
 import { languages } from './languages'
 import { useRef, type MouseEvent, type ReactNode } from 'react'
-import { AudioLines, ChevronDown, Cloud, Laptop, LoaderCircle, Pause, Play } from 'lucide-react'
+import { AudioLines, ChevronDown, Cloud, Laptop, LoaderCircle, Mic, Pause, Play } from 'lucide-react'
 import { time } from '../transcript/transcript'
 import type { Processing } from './speech'
 import type { useSpeech } from './useSpeech'
-import { about, Meter, Sharing, SourcePicker } from '../audio/AudioSource'
+import { about, Sharing, SourcePicker } from '../audio/AudioSource'
 import { useLevel } from '../audio/level'
 import type { Source } from '../audio/capture'
 import type { SharedAudio } from '../audio/useCapture'
@@ -39,8 +39,7 @@ export function Recorder({ mic, audio, onStart, children }: {
     : mic.busy ? mic.phaseLabel + '…' : mic.canResume ? 'Resume' : 'Start recording'
   const local = mic.mode === 'local'
   const hint = local ? shortPhraseHint : browserHint
-  const { icon: SourceIcon } = about[mic.source]
-  const { meter, sound, missing } = useLevel(audio.capture, canStop)
+  const { sound, missing } = useLevel(audio.capture, canStop)
   const problem = mic.problem
   const button = useRef<HTMLButtonElement>(null)
   const pressed = useRef(-Infinity)
@@ -74,12 +73,11 @@ export function Recorder({ mic, audio, onStart, children }: {
           })}>
           {mic.busy ? <LoaderCircle className="animate-spin" size={20} />
             : listening ? <Pause size={18} fill="currentColor" />
-            : mic.canResume ? <Play size={19} fill="currentColor" /> : <SourceIcon size={20} />}
+            : mic.canResume ? <Play size={19} fill="currentColor" /> : <Mic size={20} />}
         </button>
         <div className="timer" aria-label="Recording time">
-          {mic.source === 'microphone'
-            ? <AudioLines size={19} className={listening ? 'recording-wave text-(--accent)' : 'text-(--muted)'} />
-            : <Meter level={meter} sound={sound} />}{time(mic.elapsed)}
+          <AudioLines size={19} className={listening ? 'recording-wave text-(--accent)' : 'text-(--muted)'} />
+          {time(mic.elapsed)}
         </div>
         <div className="recognition-controls">
           <span className="rule" />

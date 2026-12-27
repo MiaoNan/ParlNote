@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:pages": "npm run build -- --base=./ --outDir=deployment",
     "test": "vitest run tests",
     "test:browser": "playwright test"
   },

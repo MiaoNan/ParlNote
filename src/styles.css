@@ -122,6 +122,7 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8p
 /* As wide as its longest label, so the clock and the menus stay put when it changes. */
 .recording .primary, .new-page .secondary { flex: none; width: 44px; height: 44px; padding: 0; }
 .recording .primary { border-radius: 50%; }
+.recording .primary[aria-busy=true]:hover,
 .recording .primary[aria-busy=true] { background: var(--fill); color: var(--muted); box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
   .timer .recording-wave > * {
@@ -136,13 +137,6 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 0 8p
   48% { transform: scaleY(1); }
   100% { transform: scaleY(.55); }
 }
-.meter { display: inline-flex; align-items: center; justify-content: space-between; width: 19px; height: 19px; --level: 0; }
-.meter i { width: 3px; height: 100%; border-radius: 2px; background: var(--muted); transform: scaleY(max(.2, var(--level) * var(--share))); transition: transform .1s linear, background .1s; }
-.meter[data-live=true] i { background: var(--accent); }
-.meter i:nth-child(1) { --share: .6; }
-.meter i:nth-child(2) { --share: 1; }
-.meter i:nth-child(3) { --share: .8; }
-.meter i:nth-child(4) { --share: .45; }
 .timer { font-variant-numeric: tabular-nums; font-weight: 500; gap: 8px; font-size: 16px; line-height: 20px; }
 /* Two choices in one control, such as Fix transcript or Correct, and Original or Corrections. */
 .mode-toggle {
@@ -327,7 +321,6 @@ del.break { white-space: normal; }
   .removal { letter-spacing: -.02em; }
 }
 @media (max-width: 375px) {
-  .meter { display: none; }
   .topbar .secondary { margin-left: 0; }
   .topbar .secondary svg { display: none; }
   .topbar > div > div:first-child { gap: 8px; }
@@ -336,7 +329,6 @@ del.break { white-space: normal; }
 @media (forced-colors: active) {
   .mode-toggle[aria-checked=true] { border: 2px solid; }
   .history-dialog, .shortcuts, .recording .primary { border: 1px solid; }
-  .meter i { forced-color-adjust: none; background: CanvasText; }
   .primary:is(:disabled, [aria-disabled=true]) { color: GrayText; }
   .writing .manuscript:focus, .reformulation textarea:focus { outline: 2px solid; outline-offset: -2px; }
 }
