@@ -1,5 +1,5 @@
 import { languages } from './languages'
-import { useRef, type MouseEvent, type ReactNode } from 'react'
+import { useRef, type MouseEvent } from 'react'
 import { AudioLines, ChevronDown, Cloud, Laptop, LoaderCircle, Mic, Pause, Play } from 'lucide-react'
 import { time } from '../transcript/transcript'
 import type { Processing } from './speech'
@@ -16,7 +16,7 @@ const browserHint = 'Audio may be sent to the browser’s speech service and may
 
 export function Language({ mic, locked }: { mic: MicState; locked: boolean }) {
   const selected = languages.find(item => item.code === mic.language) ?? languages[0]
-  return <label className="picker language">
+  return <label className="picker language" data-tip={`Recognition language · ${selected.label}`}>
     {selected.code === 'fr-FR' ? <span className="flag" aria-hidden="true" />
       : <span className="text-lg" aria-hidden="true">{selected.flag}</span>}
     {selected.label}
@@ -28,8 +28,8 @@ export function Language({ mic, locked }: { mic: MicState; locked: boolean }) {
   </label>
 }
 
-export function Recorder({ mic, audio, onStart, children }: {
-  mic: MicState; audio: SharedAudio; onStart: () => void; children?: ReactNode
+export function Recorder({ mic, audio, onStart }: {
+  mic: MicState; audio: SharedAudio; onStart: () => void
 }) {
   const listening = mic.phase === 'Listening'
   const idle = !listening && !mic.busy
@@ -63,7 +63,7 @@ export function Recorder({ mic, audio, onStart, children }: {
       <div className="recording">
         {/* Never disabled, which would drop the keyboard focus. So a key held down must not press it again. */}
         <button ref={button} className="primary" aria-disabled={!usable}
-          title={`${label} (R)`} aria-keyshortcuts="R" aria-label={label} aria-busy={mic.busy}
+          data-tip={label} aria-keyshortcuts="R" aria-label={label} aria-busy={mic.busy}
           onKeyDown={e => { if (e.repeat && e.key === 'Enter') e.preventDefault() }}
           onClick={once(() => {
             if (!usable) return
@@ -82,7 +82,7 @@ export function Recorder({ mic, audio, onStart, children }: {
         <div className="recognition-controls">
           <span className="rule" />
           <SourcePicker source={mic.source} locked={!idle} choose={mic.chooseSource} />
-          <label className="picker" title={local ? 'On-device only' : 'Browser service (may send audio online)'}>
+          <label className="picker" data-tip={local ? 'On-device only' : 'Browser service (may send audio online)'}>
             {local ? <Laptop size={19} aria-hidden="true" /> : <Cloud size={19} aria-hidden="true" />}
             <ChevronDown size={14} />
             <select aria-label="Recognition mode" value={mic.mode} disabled={!idle}
@@ -94,7 +94,6 @@ export function Recorder({ mic, audio, onStart, children }: {
           <div className="basic-hint" role={local ? 'status' : 'note'}>{hint}</div>
         </div>
       </div>
-      {children}
     </div>
     {/* A problem says what to do next, so the general steps would only repeat it. */}
     {mic.source !== 'microphone' && (audio.capture || !problem) && <Sharing source={mic.source} capture={audio.capture}

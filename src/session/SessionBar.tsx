@@ -9,7 +9,7 @@ type Props = { session: Session; busy: boolean; request: (action: SessionAction)
 function SessionTitle({ title, setTitle }: Session) {
   const [draft, setDraft] = useState<string>()
   const original = useRef(title)
-  if (draft === undefined) return <button className="session-title" aria-label="Rename session" title={title}
+  if (draft === undefined) return <button className="session-title" aria-label="Rename session" data-tip={title}
     onClick={() => { original.current = title; setDraft(title) }}>
     <span>{title}</span><Pencil size={13} />
   </button>
@@ -198,13 +198,13 @@ function SessionHistory({ session, busy, request, close }: Props & { close: () =
             <strong>{row.title}</strong>
             {active ? <span className="active-label">Current session</span> :
               <button className="link" disabled={busy} onClick={() => leave(row.id)}>Open</button>}
-            <button className="icon-btn" aria-label="Rename" title="Rename" autoFocus={row.id === renamed.current}
+            <button className="icon-btn" aria-label="Rename" autoFocus={row.id === renamed.current}
               onClick={async () => {
                 if (!await keep()) return
                 renamed.current = row.id
                 setEditing(row.id)
               }}><Pencil size={16} /></button>
-            <button className="icon-btn danger" aria-label="Delete" title="Delete"
+            <button className="icon-btn danger" aria-label="Delete"
               disabled={!rows && !error}
               onClick={async () => {
                 if (!await keep()) return
@@ -238,13 +238,13 @@ export function SessionBar(props: Props & { empty: boolean }) {
         {status === 'Not started' ? 'Local only' : status}
       </span>
       <div className="session-actions">
-        <button disabled={busy} onClick={() => {
+        <button disabled={busy} data-tip="Start a new session" onClick={() => {
           if (props.empty) setHint(value => value + 1)
           else request({ type: 'new' })
         }}><Plus size={16} />New Session</button>
         {hint > 0 && <span key={hint} className="page-hint" role="status"
           onAnimationEnd={() => setHint(0)}>Your current session is already blank.</span>}
-        <button disabled={busy} aria-keyshortcuts="H" title="History (H)" onClick={() => setHistory(true)}><History size={16} />History</button>
+        <button disabled={busy} aria-keyshortcuts="H" data-tip="Session history" onClick={() => setHistory(true)}><History size={16} />History</button>
       </div>
     </div>
     {(conflict || failed) && <div className="frame storage-warning" role="alert">

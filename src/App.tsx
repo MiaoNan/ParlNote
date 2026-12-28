@@ -1,6 +1,9 @@
+import { Tooltips } from './editor/Tooltips'
+import { SuggestionPanel } from './editor/SuggestionPanel'
+import { suggestions, acceptSuggestion } from './editor/suggestions'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FilePlus, FileText, Keyboard, Redo2, Undo2, X } from 'lucide-react'
+import { BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FilePlus, FileText, Keyboard, PenLine, Redo2, Sparkles, TextCursorInput, Undo2, X } from 'lucide-react'
 import { QuestionPrompt } from './editor/QuestionPrompt'
 import { Review, TranscriptField, type Place } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
@@ -44,7 +47,7 @@ function PageFooter() {
   ]
   return <footer className="page-footer">
     <span>© {new Date().getFullYear()} ParlNote</span>
-    <button aria-haspopup="dialog" aria-keyshortcuts="?" title="Keyboard shortcuts (?)" onClick={() => dialog.current?.showModal()}>
+    <button aria-haspopup="dialog" aria-keyshortcuts="?" data-tip="Keyboard shortcuts" onClick={() => dialog.current?.showModal()}>
       <Keyboard size={15} />Keyboard shortcuts
     </button>
     <dialog className="shortcuts" ref={dialog} aria-labelledby="shortcut-title"
@@ -85,10 +88,10 @@ function ModeToggle({ label, shortcut, active, hint, toggle, disabled, icon }: {
   disabled?: boolean
   icon?: React.ReactNode
 }) {
-  return <button type="button" className="mode-toggle" role="switch" aria-checked={active}
-    aria-label={label} aria-keyshortcuts={shortcut} title={`${hint} (${shortcut})`} disabled={disabled} onMouseDown={keepCaret} onClick={toggle}>
-    {icon}<span>{label}</span>
-    <span className="mode-state" aria-hidden="true">{active ? 'On' : 'Off'}</span>
+  return <button type="button" className={`mode-toggle mode-${shortcut}`} role="switch" aria-checked={active}
+    aria-label={label} aria-keyshortcuts={shortcut} data-tip={hint} disabled={disabled} onMouseDown={keepCaret} onClick={toggle}>
+    <span className={icon ? 'sr-only' : undefined}>{label}</span>
+    {icon ?? <span className="mode-state" aria-hidden="true" />}
   </button>
 }
 
@@ -124,14 +127,14 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     ...initial.history, prompt: initial.prompt ?? '', example: initial.example,
   })
   const { doc, past, future, example = false } = current
-  const exampleScroll = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    // Restore the page after swapping the transcript editors, before paint.
-    if (exampleScroll.current === null) return
-    window.scrollTo({ top: exampleScroll.current, behavior: 'instant' })
-    exampleScroll.current = null
-  }, [example])
   const [promptCollapsed, setPromptCollapsed] = useState(initial.promptCollapsed ?? false)
+  const [foldOffset, setFoldOffset] = useState(0)
+  const pageScroll = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (pageScroll.current === null) return
+    window.scrollTo({ top: pageScroll.current, behavior: 'instant' })
+    pageScroll.current = null
+  }, [example, promptCollapsed])
   const [draft, setDraft] = useState<string | null>(null)
   const prompt = draft ?? current.prompt ?? ''
   // The question of an example keeps its room after the first edit, so the text below stays in place.
@@ -205,8 +208,19 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const interrupted = mic.phase === 'Interrupted'
   const recording = listening || mic.busy
   const tracking = review && !recording
-  const showTracking = !previewing && !recording && hasText
+  const canTrack = !previewing && !recording && hasText
   const reviewing = (tracking || previewing) && hasPageContent
+
+  const assistant = useRef<HTMLButtonElement>(null)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const showingSuggestions = suggestionsOpen && canTrack && tracking
+  const items = useMemo(() => showingSuggestions
+    ? suggestions(doc).filter(item => !dismissed.includes(item.id)) : [], [showingSuggestions, doc, dismissed])
+  useEffect(() => {
+    if (!showingSuggestions) setSuggestionsOpen(false)
+    if (!hasText) setDismissed([])
+  }, [showingSuggestions, hasText])
 
   function snapshot(leaving = false) {
     return {
@@ -433,7 +447,11 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   }, [])
 
   return <>
-    <div className="app" inert={session.busy}>
+    <div className="app" inert={session.busy}
+      onPointerDownCapture={e => { e.currentTarget.dataset.pointer = '' }}
+      onKeyDownCapture={e => { if (e.key === 'Tab') delete e.currentTarget.dataset.pointer }}
+      style={promptCollapsed && foldOffset ? { minHeight: `calc(100dvh + ${foldOffset}px)` } : undefined}>
+      <Tooltips />
       <header className="topbar">
         <div className="frame">
           <div className="flex items-center gap-5">
@@ -441,65 +459,69 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
             <span className="rule" />
             <Language mic={mic} locked={previewing} />
           </div>
-          <nav className="pages" aria-label="Questions">
-            <button disabled={!index || mic.busy} onClick={() => leave(-1)} aria-label="Previous page" title="Previous page">
-              <ChevronLeft size={17} />
-            </button>
-            <strong aria-live="polite">Question {index + 1}</strong>
-            <button disabled={mic.busy || index === questions.length - 1} onClick={() => leave(1)} aria-label="Next page"
-              title="Next page">
-              <ChevronRight size={17} />
-            </button>
-          </nav>
           <div className="flex items-center gap-1">
-            <button className="secondary" disabled={mic.busy || !hasSessionContent} title="Choose Save as PDF in the print dialog"
+            <button className="secondary" disabled={mic.busy || !hasSessionContent} data-tip="Choose Save as PDF in the print dialog"
               onClick={() => leave('print')}><Download size={16} />Export PDF</button>
           </div>
         </div>
       </header>
       <SessionBar empty={!hasSessionContent && !mic.interim} session={session} busy={mic.busy} request={leave} />
       <main className="frame">
-        <Recorder mic={mic} audio={audio} onStart={exitPreview}>
-          <div className="new-page">
-            <button className="secondary" title="New page (N)" aria-keyshortcuts="N" aria-label="New page" onClick={event => {
-              if (index === questions.length - 1 && !hasPageContent && !mic.interim) {
-                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                  event.currentTarget.animate(
-                    [0, -4, 4, -3, 3, -1, 0].map(x => ({ transform: `translateX(${x}px)` })),
-                    { duration: 300, easing: 'ease-out' },
-                  )
-                }
-                setPageHint(value => value + 1)
-              } else if (transition.current === null) leave('new')
-            }}>
-              <FilePlus size={24} aria-hidden="true" />
-            </button>
-            {pageHint > 0 && <span key={pageHint} role="status" className="page-hint"
-              onAnimationEnd={() => setPageHint(0)}>You’re already on the last blank page.</span>}
-          </div>
-        </Recorder>
+        <Recorder mic={mic} audio={audio} onStart={exitPreview} />
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" data-example={sample || undefined} aria-label="Transcript workspace" lang={mic.language}>
+          <QuestionPrompt number={index + 1} total={questions.length}
+            text={prompt} collapsed={promptCollapsed} locked={previewing}
+            editing={draft !== null} edit={() => { setPromptCollapsed(false); setDraft(prompt) }}
+            change={setDraft} finish={finishPrompt} toggle={() => {
+              // Let the transcript grow if collapsing the question would shorten the page past the current scroll position.
+              pageScroll.current = window.scrollY
+              if (!promptCollapsed) setFoldOffset(window.scrollY)
+              setPromptCollapsed(!promptCollapsed)
+            }}>
+            <button disabled={!index || mic.busy} onClick={() => leave(-1)} aria-label="Previous page" data-key="←">
+              <ChevronLeft size={17} />
+            </button>
+            <button disabled={mic.busy || index === questions.length - 1} onClick={() => leave(1)} aria-label="Next page"
+              data-key="→">
+              <ChevronRight size={17} />
+            </button>
+            <span className="rule" aria-hidden="true" />
+            <div className="new-page">
+              <button aria-keyshortcuts="N" aria-label="New page" onClick={event => {
+                if (index === questions.length - 1 && !hasPageContent && !mic.interim) {
+                  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    event.currentTarget.animate(
+                      [0, -4, 4, -3, 3, -1, 0].map(x => ({ transform: `translateX(${x}px)` })),
+                      { duration: 300, easing: 'ease-out' },
+                    )
+                  }
+                  setPageHint(value => value + 1)
+                } else if (transition.current === null) leave('new')
+              }}>
+                <FilePlus size={17} aria-hidden="true" />
+              </button>
+              {pageHint > 0 && <span key={pageHint} role="status" className="page-hint"
+                onAnimationEnd={() => setPageHint(0)}>You’re already on the last blank page.</span>}
+            </div>
+          </QuestionPrompt>
           <div className="sheet-heading" lang="en" role="group" aria-label="Transcript tools">
             <div className="sheet-actions">
-              <div className="edit-history" role="group" aria-label="Edit history"
-                onMouseDown={e => { if (draft !== null) e.preventDefault(); else keepCaret(e) }}>
-                <button className="icon-btn" disabled={previewing || (!past.length && !promptChanged)} aria-label="Undo"
-                  title="Undo (Ctrl/⌘ Z)" onClick={() => travel('undo')}><Undo2 size={18} /></button>
-                <button className="icon-btn" disabled={previewing || !future.length || promptChanged} aria-label="Redo"
-                  title="Redo (Ctrl/⌘ Shift Z)" onClick={() => travel('redo')}><Redo2 size={18} /></button>
-              </div>
+              <h2 className="section-label transcript-label"><FileText size={16} aria-hidden="true" />Transcript</h2>
+              {previewing && <ModeToggle label="Show markup" shortcut="M" active={view === 'Markup'}
+                hint={view === 'Markup' ? 'Show the clean final text' : 'Show corrections and reformulations'}
+                toggle={() => setView(view === 'Markup' ? 'Corrections' : 'Markup')} />}
               {example && !previewing && <button className="example" aria-label="Clear example"
                 onClick={event => {
                   if (event.detail > 1) return
-                  exampleScroll.current = window.scrollY
+                  pageScroll.current = window.scrollY
                   setDraft(null)
                   setPromptCollapsed(false)
                   dispatch({ type: 'clear' })
                 }}>Example <X size={13} /></button>}
-              {!previewing && !recording && !hasPageContent && !example && <button className="link" onClick={event => {
+              {!previewing && !recording && !hasPageContent && !example && <button className="link" data-tip="Load a practice question and annotated answer" onClick={event => {
                     if (event.detail > 1) return
-                    exampleScroll.current = window.scrollY
+                    pageScroll.current = window.scrollY
                     setDraft(null)
                     setPromptCollapsed(false)
                     dispatch({ type: 'example', sample: nextExample() })
@@ -512,29 +534,52 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
             <span className="tracking-hint">
               {previewing || (!recording && !hasText) ? null
                 : recording ? <>Edit directly. <br />Changes aren’t marked.</>
-                : tracking ? 'Edits are marked. Select text and type to reformulate.'
-                : 'Edit the transcript directly. Changes aren’t marked.'}
+                : tracking ? 'Mark corrections · Select text to reformulate.'
+                : 'Fix transcript · Edits won’t be marked.'}
             </span>
             <div className="sheet-options">
-              {previewing ? <ModeToggle label="Show markup" shortcut="M" active={view === 'Markup'}
-                hint={view === 'Markup' ? 'Show the clean final text' : 'Show corrections and reformulations'}
-                toggle={() => setView(view === 'Markup' ? 'Corrections' : 'Markup')} />
-                : showTracking && <ModeToggle label="Track changes" shortcut="T"
-                  active={tracking}
-                  hint={tracking
-                    ? 'Turn off to edit the transcript directly' : 'Turn on to mark corrections and reformulate text'}
-                  toggle={() => {
-                    if (tracking) {
-                      dictated.current = false
-                      setReview(false)
-                    } else {
-                      if (interrupted) mic.stop()
-                      beginReview()
-                    }
-                  }} />}
-              {(recording || previewing || hasPageContent) && <ModeToggle label="Preview" shortcut="P" active={previewing && !recording}
-                icon={<Eye size={16} />} disabled={recording}
-                hint={previewing ? 'Return to editing' : 'Preview the revised text'}
+              <div className="edit-history" role="group" aria-label="Edit history"
+                onMouseDown={e => { if (draft !== null) e.preventDefault(); else keepCaret(e) }}>
+                <span data-tip="Undo" data-key="Ctrl/⌘ Z">
+                  <button className="icon-btn" disabled={previewing || (!past.length && !promptChanged)} aria-label="Undo"
+                    onClick={() => travel('undo')}><Undo2 size={18} /></button>
+                </span>
+                <span data-tip="Redo" data-key="Ctrl/⌘ Shift Z">
+                  <button className="icon-btn" disabled={previewing || !future.length || promptChanged} aria-label="Redo"
+                    onClick={() => travel('redo')}><Redo2 size={18} /></button>
+                </span>
+              </div>
+              {!previewing && <ModeToggle label={canTrack ? 'Track changes' : 'Fix transcript'}
+                shortcut="T" active={canTrack && tracking} disabled={!canTrack}
+                icon={canTrack ? <PenLine size={17} /> : <TextCursorInput size={17} />}
+                hint={recording ? 'Fix transcript · Pause recording to mark corrections'
+                  : hasText ? 'Track changes' : 'Fix transcript · Add text to enable corrections'}
+                toggle={() => {
+                  if (tracking) {
+                    dictated.current = false
+                    setReview(false)
+                  } else {
+                    if (interrupted) mic.stop()
+                    beginReview()
+                  }
+                }} />}
+              <button ref={assistant} className="icon-btn assistant" aria-label="AI suggestions" aria-haspopup="dialog"
+                aria-expanded={showingSuggestions} disabled={!canTrack}
+                data-tip={showingSuggestions ? 'Close suggestions' : 'AI suggestions · Offline demo'}
+                onClick={() => {
+                  if (!tracking) {
+                    if (interrupted) mic.stop()
+                    beginReview()
+                  }
+                  setSuggestionsOpen(!showingSuggestions)
+                }}>
+                <Sparkles size={17} />
+                {showingSuggestions && items.length > 0 && <span>{items.length}</span>}
+              </button>
+              <ModeToggle label="Preview" shortcut="P" active={previewing && !recording}
+                icon={<Eye size={18} />} disabled={recording || (!hasPageContent && !previewing)}
+                hint={recording ? 'Pause recording to preview' : previewing ? 'Return to editing'
+                  : hasPageContent ? 'Preview the revised text' : 'Add text to preview'}
                 toggle={event => {
                   if (!previewing) {
                     wrote.current = !!document.activeElement?.matches('.manuscript')
@@ -547,13 +592,9 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                   const area = text.closest('.review-surface') ?? text, top = area.scrollTop
                   text.focus({ preventScroll: true })
                   area.scrollTop = top
-                }} />}
+                }} />
             </div>
           </div>
-          <QuestionPrompt text={prompt} collapsed={promptCollapsed && !!prompt} locked={previewing}
-            editing={draft !== null} edit={() => { setPromptCollapsed(false); setDraft(prompt) }}
-            change={setDraft} toggle={() => setPromptCollapsed(!promptCollapsed)} finish={finishPrompt} />
-          <h2 className="section-label transcript-label" lang="en"><FileText size={16} />Transcript</h2>
           {reviewing
             ? <Review place={place} doc={doc} view={view} previewing={previewing}
                 update={(text, caret) => {
@@ -567,6 +608,13 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
         </section>
         <PageFooter />
       </main>
+      {showingSuggestions && <SuggestionPanel items={items}
+        apply={(item, value) => {
+          origin.current ??= performance.now()
+          dispatch(acceptSuggestion(doc, item, value))
+        }}
+        dismiss={item => setDismissed([...dismissed, item.id])}
+        close={() => { setSuggestionsOpen(false); assistant.current?.focus({ preventScroll: true }) }} />}
     </div>
     <Export date={() => writer.session.createdAt} language={mic.language} pages={questions.map((q, i) => i === index ? { doc, prompt, duration: elapsed }
       : { doc: q.history.doc, prompt: q.prompt, duration: () => q.duration })} />

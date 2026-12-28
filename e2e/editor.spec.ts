@@ -10,6 +10,7 @@ async function navigationKey(page: Page, key: 'Control+Home' | 'Home' | 'End') {
 const tracking = (page: Page) => page.getByRole('switch', { name: 'Track changes' })
 const previewing = (page: Page) => page.getByRole('switch', { name: 'Preview' })
 const markup = (page: Page) => page.getByRole('switch', { name: 'Show markup' })
+const correctionHint = (page: Page) => page.getByText('Mark corrections · Select text to reformulate.')
 
 async function select(review: Locator, text: string) {
   await review.evaluate(async (el: HTMLElement, text) => {
@@ -540,7 +541,7 @@ for (const width of [1366, 820, 390]) {
     await expect(tracking(page)).toBeChecked()
     expect(await places()).toEqual(start)
     // The hint about marks comes back with the first edit.
-    const hint = page.getByText('Edits are marked. Select text and type to reformulate.')
+    const hint = correctionHint(page)
     await expect(hint).toBeHidden()
     await page.locator('.review').press('End')
     await page.keyboard.type(' Oui')
@@ -654,12 +655,19 @@ test('words dragged between the transcript and the question arrive where they ar
   await input.press(await navigationKey(page, 'Control+Home'))
   await page.keyboard.press('Escape')
   await tracking(page).click()
-  await question.dblclick({ position: { x: 24, y: 24 } })
+  // Select the characters explicitly. Dragging a double-clicked word lets
+  // Chrome on macOS insert a space at the drop point, changing the correction.
+  await question.evaluate((el: HTMLTextAreaElement) => {
+    el.focus()
+    el.setSelectionRange(0, el.value.length)
+  })
   const review = page.locator('.review')
   const { left, y } = await spot(review, 'trois')
   await drag({ x: box.x + 24, y: box.y + 24 }, { x: left, y })
   await expect(review.locator('ins')).toHaveText('Bonsoirtrois')
   await expect(review.locator('del')).toHaveText('trois')
+  await previewing(page).check()
+  await expect(review).toHaveText('Un deux Bonsoirtrois quatre.')
 })
 
 test('saving a reformulation leaves the text where it is', async ({ page }) => {
@@ -999,7 +1007,7 @@ test('export while recording waits for the last words and prints them once', asy
   })
   await expect(page.getByText('Bon', { exact: true })).toBeVisible()
   await expect(button).toBeDisabled()
-  await expect(button).toHaveAttribute('title', /Save as PDF/)
+  await expect(button).toHaveAttribute('data-tip', /Save as PDF/)
   await page.evaluate(() => window.fake.emit(['Bonjour.'], 'Une hypothèse'))
   await button.click()
   await expect(recorder(page)).toHaveAccessibleName('Pausing…')
@@ -2478,7 +2486,7 @@ test('typing over a selection opens a window, and saving it is one undo step', a
   const wording = await review.textContent()
   await select(review, 'beaucoup aimé')
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByText('Select text and type to reformulate.')).toBeVisible()
+  await expect(correctionHint(page)).toBeVisible()
   await page.keyboard.type('adoré')
   await expect(box).toBeFocused()
   await expect(box).toHaveValue("adoré")
@@ -3178,7 +3186,9 @@ test('New page stays visible across editing and preview, which offers the markup
   await expect(newPage).toBeVisible()
   const position = await newPage.boundingBox()
   await expect(button('Finish')).toHaveCount(0)
-  await expect(page.getByRole('switch')).toHaveCount(0)
+  await expect(tracking(page)).toHaveCount(0)
+  await expect(previewing(page)).toBeVisible()
+  await expect(previewing(page)).toBeDisabled()
   await page.getByRole('textbox', { name: 'Transcript' }).fill('Je vais à le cinéma.')
   await expect(page.getByRole('switch')).toHaveText([/^Track changes/, /^Preview/])
   expect(await newPage.boundingBox()).toEqual(position)
@@ -3195,7 +3205,7 @@ test('New page stays visible across editing and preview, which offers the markup
   const [marks, preview, next] = await Promise.all([markup(page), previewing(page), newPage].map(item => item.boundingBox()))
   expect(next).toEqual(position)
   expect(marks!.x + marks!.width).toBeLessThanOrEqual(preview!.x)
-  // New page sits in the toolbar above the transcript, over Preview.
+  // New page sits in the question header, over Preview.
   expect(next!.y + next!.height).toBeLessThanOrEqual(preview!.y)
   expect(next!.x + next!.width).toBeCloseTo(preview!.x + preview!.width, -1)
   await expect(markup(page)).not.toBeChecked()
@@ -3438,11 +3448,11 @@ test('the tools, the headings, the French and the footer share their edges, and 
         return range.getBoundingClientRect()
       }
       const question = box('#question-text').left + parseFloat(getComputedStyle(document.querySelector('#question-text')!).paddingLeft)
-      const [first, second] = [...document.querySelectorAll('.sheet h2')].map(title => title.getBoundingClientRect().left)
+      const history = box('.edit-history'), ai = box('.assistant'), preview = box('.mode-P')
       return {
-        // On a phone the text keeps more room inside its field than the tools have.
-        text: [question, words('.review').left, ...innerWidth > 600 ? [box('.edit-history svg').left] : []],
-        fields: [first, second, box('#question-text').left, box('.writing').left],
+        text: [question, words('.review').left],
+        fields: [box('.prompt-heading').left, box('.sheet-heading').left, box('#question-text').left, box('.writing').left],
+        toolRow: [history.top, ai.top, preview.top, box('.mode-T').top],
         fieldEnds: [box('#question-text').right, box('.writing').right, words('.word-count').right],
         tools: [box('.new-page').right, box('.sheet-options').right, box('[role=switch][aria-label=Preview]').right],
         sheet: [box('.sheet').left, words('footer').left],
@@ -3490,7 +3500,7 @@ test('a notice about removed feedback gives way to live speech, which keeps a fu
   await expect(page.locator('.live')).toHaveCount(0)
   await expect(notice).toBeVisible()
   const live = tools.locator('.live[lang=fr-FR] span')
-  for (const width of [1366, 390]) {
+  for (const width of [1366, 461, 460, 390, 320]) {
     await page.setViewportSize({ width, height: 850 })
     const { height } = (await tools.boundingBox())!
     for (const words of [20, 23, 26, 29, 32, 35]) {
