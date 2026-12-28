@@ -653,7 +653,7 @@ test('a reload remembers the source but shares nothing, and a new session ends s
 
 test('the transcript stays in place when a shared recording starts', async ({ page }) => {
   await fakeMeeting(page)
-  for (const width of [1366, 960, 800, 390]) {
+  for (const width of [1366, 960, 800, 640, 390, 381, 320]) {
     await page.setViewportSize({ width, height: 850 })
     for (const [value, label, surface] of [
       ['meeting', 'Application Audio', 'window'], ['tab', 'Tab audio', 'browser'], ['system', 'System Audio', 'monitor'],

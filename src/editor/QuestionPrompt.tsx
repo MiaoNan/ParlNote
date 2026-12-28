@@ -1,6 +1,10 @@
-import { ChevronDown, ChevronUp, MessageSquareText } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 
 type Props = {
+  number: number
+  total: number
+  children: ReactNode
   text: string
   collapsed: boolean
   locked: boolean
@@ -11,14 +15,18 @@ type Props = {
   finish: () => void
 }
 
-export function QuestionPrompt({ text, collapsed, locked, editing, edit, change, toggle, finish }: Props) {
+export function QuestionPrompt({ number, total, children, text, collapsed, locked, editing, edit, change, toggle, finish }: Props) {
   return <div className="question-prompt">
-    <div className="prompt-heading" lang="en">
-      <h2 className="section-label"><MessageSquareText size={16} /><label htmlFor="question-text">Question</label></h2>
-      {text.trim() && <button aria-label={collapsed ? 'Show question' : 'Hide question'} aria-expanded={!collapsed} onClick={toggle}>
-        {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-      </button>}
-    </div>
+    <nav className="prompt-heading pages" aria-label="Questions" lang="en">
+      <h2 className="section-label">
+        <button aria-label={collapsed ? 'Show question' : 'Hide question'} aria-expanded={!collapsed} onClick={toggle}>
+          {collapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+          <strong aria-live="polite">Question {number}</strong>
+          <span>of {total}</span>
+        </button>
+      </h2>
+      <div className="page-actions">{children}</div>
+    </nav>
     {!collapsed && <textarea id="question-text" className="prompt-text" autoFocus={editing} readOnly={locked}
       rows={1} aria-label="Question prompt" placeholder={locked ? undefined : 'Type or paste a question…'} value={text}
       onFocus={() => { if (!locked) edit() }}

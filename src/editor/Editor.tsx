@@ -231,7 +231,7 @@ function selectedSpan(root: HTMLElement): Span | null {
 
 // A position between two nodes is the end of the first, unless a range opens
 // there. Then it's the start of the second.
-function locate(root: HTMLElement, position: number, opening = false): [Node, number] {
+export function locate(root: HTMLElement, position: number, opening = false): [Node, number] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let last: Node | null = null
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

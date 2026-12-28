@@ -3,14 +3,11 @@ import { AppWindow, ChevronDown, Mic, MonitorSpeaker, Users, type LucideIcon } f
 import type { Capture, Contents, Shared, Source } from './capture'
 import type { Sound } from './level'
 
-export const about: Record<Source, { label: string; icon: LucideIcon; does: string }> = {
-  microphone: { label: 'Microphone', icon: Mic, does: 'Transcribe speech from your microphone.' },
-  meeting: {
-    label: 'Meeting Audio', icon: Users,
-    does: 'Transcribe audio from a meeting application such as Zoom, Teams or Tencent Meeting.',
-  },
-  tab: { label: 'Browser Tab', icon: AppWindow, does: 'Transcribe audio playing in a selected browser tab.' },
-  system: { label: 'System Audio', icon: MonitorSpeaker, does: 'Transcribe audio playing on this computer.' },
+export const about: Record<Source, { label: string; icon: LucideIcon }> = {
+  microphone: { label: 'Microphone', icon: Mic },
+  meeting: { label: 'Meeting Audio', icon: Users },
+  tab: { label: 'Browser Tab', icon: AppWindow },
+  system: { label: 'System Audio', icon: MonitorSpeaker },
 }
 
 const steps: Record<Shared, string> = {
@@ -20,10 +17,11 @@ const steps: Record<Shared, string> = {
 }
 
 export function SourcePicker({ source, locked, choose }: { source: Source; locked: boolean; choose(to: Source): void }) {
-  const { label, does, icon: Icon } = about[source]
-  return <label className="picker source" title={`${label} — ${does}`}>
+  const { label, icon: Icon } = about[source]
+  return <label className="picker source" data-tip={label}>
     <Icon size={19} aria-hidden="true" /><ChevronDown size={14} />
-    <select aria-label="Audio source" value={source} disabled={locked} onChange={e => choose(e.target.value as Source)}>
+    <select aria-label="Audio source" value={source} disabled={locked}
+      onChange={e => choose(e.target.value as Source)}>
       {Object.entries(about).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
     </select>
   </label>
