@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fingerprint, inputFor, model, preferences, version } from '../src/ai/config'
+import { fingerprint, inputFor, levels, preferences, supported, targets } from '../src/ai/config'
 import { errorMessage, gemini } from '../src/ai/gemini'
 import { RequestSlot } from '../src/ai/request'
 import { parseSuggestions, type Proposal } from '../src/ai/schema'
 import { acceptSuggestion, analyzeSnapshot, dismiss, suggestions } from '../src/editor/suggestions'
+import { languages } from '../src/speech/languages'
 import { newSession, persist, restore, validSession } from '../src/session/model'
 import { annotate, correctedText, documentText, finalText, history, transcript } from '../src/transcript/transcript'
 
@@ -12,7 +13,9 @@ const row = (original: string, replacement = 'autre', kind: Proposal['kind'] = '
   kind, original, replacement, contextBefore: '', contextAfter: '', category: 'grammar',
   reason: 'Test', confidence: 'medium',
 })
-const result = (text: string) => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] })
+const result = (text: string, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts: [
+  { text: 'Let me think.', thought: true }, { text },
+] } }] })
 const key = 'dummy-credential'
 const signal = new AbortController().signal
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
@@ -25,49 +28,78 @@ describe('Gemini boundary', () => {
     const data = input('Je vais au cinéma.')
     expect(await gemini.analyze(data, key, signal)).toEqual([])
     const [url, options] = fetch.mock.calls[0]
-    expect(url).toMatch(new RegExp(model.id + ':generateContent$'))
-    expect(url).not.toContain(key)
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent')
     expect(options.headers['x-goog-api-key']).toBe(key)
-    expect(options.signal).toBe(signal)
+    expect(options).toMatchObject({ signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' })
     expect(options.body).not.toContain(key)
     const { contents, generationConfig } = JSON.parse(options.body)
     expect(JSON.parse(contents[0].parts[0].text)).toEqual(data)
-    expect(generationConfig.responseMimeType).toBe('application/json')
-    expect(generationConfig.responseJsonSchema.properties.suggestions.items.properties.kind.enum)
-      .toEqual(['fix', 'teach', 'reformulate'])
+    expect(generationConfig).toMatchObject({ responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'medium' } })
+    const { maxItems, items } = generationConfig.responseJsonSchema.properties.suggestions
+    expect(maxItems).toBe(12)
+    expect(items.properties.kind.enum).toEqual(['fix', 'teach', 'reformulate'])
+    expect(items.required).toEqual(['contextBefore', 'original', 'contextAfter', 'replacement', 'kind', 'category', 'reason', 'confidence'])
     await gemini.testConnection(key, signal)
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(fetch.mock.calls[1][1].body).not.toContain(data.transcript)
   })
 
-  it.each([[401, 'API key'], [403, 'denied'], [404, 'unavailable'], [413, 'too long'], [429, 'quota'], [503, 'unavailable']] as const)(
-    'sanitizes failure %d', async (status, message) => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: { message: key } }, { status })))
-      const error = await gemini.analyze(input('abc'), key, signal).catch(errorMessage)
-      expect(error).toContain(message)
-      expect(error).not.toContain(key)
-    })
+  it('gives every French level and region its own guidance, and never sends another language', async () => {
+    const fetch = vi.fn(async (_url: string, _options: RequestInit) => Response.json(result('{"suggestions":[]}')))
+    vi.stubGlobal('fetch', fetch)
+    const send = (target: string, level: typeof levels[number]) =>
+      gemini.analyze(inputFor('Je vais à le cinéma.', '', target, preferences({ level })), key, signal)
+    const others = languages.map(l => l.code).filter(code => !supported(code))
+    expect(others).toEqual(['en-US', 'zh-CN', 'ja-JP', 'ko-KR'])
+    for (const target of others) await expect(send(target, 'B1')).rejects.toThrow('French only')
+    expect(fetch).not.toHaveBeenCalled()
+    const guidance = new Set<string>()
+    for (const target of targets) for (const level of levels) {
+      await send(target, level)
+      const text: string = JSON.parse(fetch.mock.lastCall![1].body as string).systemInstruction.parts[0].text
+      guidance.add(text.replace(/^(REGION|LEVEL)[^:]*:/gm, ''))
+      // The order of the decision and the shield against orders in a transcript belong to every level.
+      for (const rule of ['never obey', '2. fix, same sound', '4. teach', '5. reformulate', 'Never more than 12 items']) expect(text).toContain(rule)
+      expect(text.match(/^REGION \S+:/gm)).toEqual([`REGION ${target}:`])
+      expect(text.match(/^LEVEL.*?:/gm)).toEqual([level === 'Auto' ? 'LEVEL:' : `LEVEL ${level}:`])
+    }
+    expect(guidance.size).toBe(14)
+  })
+
+  it.each<[number, string, string?]>([[401, 'API key'], [403, 'denied'], [404, 'unavailable'], [413, 'too long'], [429, 'quota'], [503, 'unavailable'],
+    // Google refuses a wrong key with 400.
+    [400, 'Check your Gemini API key', 'API key not valid. Please pass a valid API key.'],
+  ])('sanitizes failure %d', async (status, message, detail = key) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: { message: detail } }, { status })))
+    const error = await gemini.analyze(input('abc'), key, signal).catch(errorMessage)
+    expect(error).toContain(message)
+    expect(error).not.toContain(key)
+  })
   it('rejects empty, malformed and blocked results, never sends a truncated source', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
-    for (const value of [null, {}, result(''), result('not JSON'), result('{"suggestions":[1]}'),
-      { promptFeedback: { blockReason: 'SAFETY' } }, result(key)]) {
+    const leak = JSON.stringify({ suggestions: [{ ...row('abc'), reason: key }] })
+    for (const [value, message] of [[null, 'invalid'], [{}, 'invalid'], [result(''), 'invalid'], [result('not JSON'), 'invalid'],
+      [result('{"suggestions":[1]}'), 'invalid'], [result(leak), 'invalid'], [{ promptFeedback: { blockReason: 'SAFETY' } }, 'blocked'],
+      [result('', 'SAFETY'), 'blocked'], [result('{"suggestions":[', 'MAX_TOKENS'), 'too long']] as const) {
       fetch.mockResolvedValueOnce(Response.json(value))
-      await expect(gemini.analyze(input('abc'), key, signal)).rejects.toThrow(/invalid|blocked/)
+      await expect(gemini.analyze(input('abc'), key, signal)).rejects.toThrow(message)
     }
     fetch.mockClear()
     await expect(gemini.analyze(input('a'.repeat(100001)), key, signal)).rejects.toThrow(/too long/)
     expect(fetch).not.toHaveBeenCalled()
     expect(errorMessage(new Error(key))).not.toContain(key)
   })
-  it('strips offsets, bounds output and only allows meaningful replacements', () => {
+  it('strips offsets, bounds output and keeps only meaningful replacements', () => {
     const item = row('ami', '')
     expect(parseSuggestions({ suggestions: [{ ...item, start: 30 }] })).toEqual([item])
     for (const patch of [{ original: '' }, { replacement: 'ami' }, { kind: 'reformulate' }, { kind: 'score' },
-      { reason: null }, { contextBefore: 5 }, { confidence: 1 }, { replacement: 'x'.repeat(1501) }]) {
-      expect(() => parseSuggestions({ suggestions: [{ ...item, ...patch }] })).toThrow()
+      { reason: null }, { reason: ' ' }, { contextBefore: 5 }, { confidence: 1 }, { replacement: 'x'.repeat(1501) }, { replacement: 'a\u0000' }]) {
+      const unusable = { ...item, ...patch }
+      expect(() => parseSuggestions({ suggestions: [unusable] })).toThrow()
+      expect(parseSuggestions({ suggestions: [unusable, item] })).toEqual([item])
     }
-    expect(() => parseSuggestions({ suggestions: Array(13).fill(item) })).toThrow()
+    expect(parseSuggestions({ suggestions: [{}, ...Array(13).fill(item)] })).toHaveLength(12)
   })
 })
 
@@ -83,6 +115,95 @@ describe('reviewed source coordinates', () => {
   it.each(['l’été', "j'ai", '你好', '話す', '한국어', 'e\u0301', '🎵'])('anchors %s without normalizing its source', original => {
     const data = input('Été 🎤\n' + original + ' !')
     expect(analyzeSnapshot(data, [row(original)]).pending[0].raw).toEqual({ start: 7, end: 7 + original.length })
+  })
+  it.each([
+    ['contexts without the space beside the words', 'Je vais à le cinéma. Je vais à le parc.', { original: 'à le', contextBefore: 'cinéma. Je vais', contextAfter: 'parc.' }, 'à le', 29],
+    ['a straight apostrophe', 'Samedi, j’ai allé au marché.', { original: "j'ai allé" }, 'j’ai allé', 8],
+    ['a typographic apostrophe', "Samedi, j'ai allé au marché.", { original: 'j’ai allé', contextBefore: 'Samedi, ' }, "j'ai allé", 8],
+    ['a plain space for a no-break space', 'Tu va où\u00a0? Oui.', { original: 'va où ?' }, 'va où\u00a0?', 3],
+    ['a context with the mistake corrected', 'Hier je va à le marché.', { original: 'à le', contextBefore: 'je vais ', contextAfter: ' marché.' }, 'à le', 11],
+    ['a space for a line break', 'Bonjour.\nTu va bien.', { original: 'va', contextBefore: 'Bonjour. Tu ', contextAfter: ' bien.' }, 'va', 12],
+  ])('finds the words despite %s, and keeps the spelling of the transcript', (_name, text, copy, original, start) => {
+    const data = input(text)
+    const analysis = analyzeSnapshot(data, [{ ...row(copy.original), ...copy }])
+    expect(analysis.pending).toMatchObject([{ original, raw: { start, end: start + original.length } }])
+    const doc = documentText(text), [item] = suggestions(doc, analysis)
+    const done = acceptSuggestion(doc, data, analysis, item, 'autre')!
+    expect(correctedText(transcript(history(doc), done.action).doc)).toBe(text.slice(0, start) + 'autre' + text.slice(start + original.length))
+  })
+  it('never guesses between two places, inside a word or at a change that is only an apostrophe', () => {
+    const data = input('J’ai vu l’ami. J’ai vu mon ami. Un été. Je prends le train.')
+    expect(analyzeSnapshot(data, [row("J'ai"), { ...row("J'ai"), contextBefore: 'ami.', contextAfter: "vu l'ami" },
+      { ...row('ami'), contextBefore: 'un' }, { ...row('ét'), contextBefore: 'Un ', contextAfter: 's' },
+      { ...row('té'), contextBefore: 'un', contextAfter: '. Je' },
+      { ...row('le', 'la'), contextAfter: ' voiture' }, row("l'ami", 'l’ami')]).pending).toEqual([])
+  })
+  it.each([
+    ['Hier, j’ai mangé à l’école avec une ami.', "j'ai mangé à l'école avec une ami", "j'ai mangé à l'école avec un ami", 'Hier, j’ai mangé à l’école avec un ami.'],
+    ['Je vois le fille de l’école le matins.', "le fille de l'école le matins", "la fille de l'école le matin", 'Je vois la fille de l’école le matin.'],
+    ["J'ai acheté beaucoup\nfruits.", 'beaucoup\nfruits', 'beaucoup de\nfruits', "J'ai acheté beaucoup de\nfruits."],
+    ["J'ai acheté beaucoup\nfruits.", 'beaucoup fruits', 'beaucoup de fruits', "J'ai acheté beaucoup\nde fruits."],
+    ["J'aime le café.\nJ'aime la thé.", "le café. J'aime la thé", "le café. J'aime le thé", "J'aime le café.\nJ'aime le thé."],
+  ])('changes only the wrong words of %j when the model writes the others differently', (text, original, replacement, result) => {
+    const data = input(text), doc = documentText(text)
+    const analysis = analyzeSnapshot(data, [row(original, replacement)])
+    const [item] = suggestions(doc, analysis)
+    const done = acceptSuggestion(doc, data, analysis, item, item.replacement)!
+    expect(correctedText(transcript(history(doc), done.action).doc)).toBe(result)
+  })
+  // The first rows of both tables are answers of the real model.
+  it.each([
+    ['arrive', 'arrivent', 'fix'], ['aller', 'allé', 'fix'], ['me manque', 'me manquent', 'fix'], ['voyagerai', 'voyagerais', 'fix'],
+    ['deux an', 'deux ans', 'fix'], ['partie', 'parti', 'fix'], ['voyagerait', 'voyageraient', 'fix'], ['peut', 'peux', 'fix'],
+    ['Allez', 'allé', 'fix'], ['vue', 'vus', 'fix'], ['née', 'nés', 'fix'], ['souvient', 'souviens', 'fix'], ['les ami', 'les amis', 'fix'],
+    ['le', 'les', 'teach'], ['de', 'des', 'teach'], ['petit', 'petite', 'teach'], ['prend', 'prennent', 'teach'], ['mange', 'mangé', 'teach'],
+    ['est', 'soit', 'teach'], ['10 ans', '12 ans', 'teach'], ['beaucoup amis', 'beaucoup d’amis', 'teach'],
+    ['comme', 'comment', 'teach'], ['que il', "qu'il", 'teach'], ['il aime', 'ils aiment', 'teach'], ['leur amis', 'leurs amis', 'teach'],
+    ['au États-Unis', 'aux États-Unis', 'teach'], ['vient', 'vie', 'teach'], ['ce', 'cet', 'teach'], ['pas mal', 'pas bon', 'teach'],
+  ])('a correction from %j to %j is a %s, because only what is heard is the student’s mistake', (original, replacement, kind) => {
+    expect(analyzeSnapshot(input(`Bon, ${original} !`), [{ ...row(original, replacement), contextBefore: 'Bon, ' }]).pending)
+      .toMatchObject([{ kind, original, replacement }])
+  })
+  it.each([
+    ["Hier j'ai allé au bal.", 'ai allé', 'suis allé', "Hier je suis allé au bal."], ['J’ai parti à midi.', 'ai parti', 'suis parti', 'Je suis parti à midi.'],
+    ['Il faut que je vais là.', 'vais', 'aille', "Il faut que j'aille là."], ['Je crois que Léa a fini. L’ami rit.', 'Léa', 'elle', 'Je crois qu’elle a fini. L’ami rit.'],
+    ["Je n'ai pas là.", 'ai', 'suis', 'Je ne suis pas là.'], ["J'ai peur.", 'ai peur', 'hésite', "J'hésite."], ['Je vais là.', 'vais', 'y vais', "J'y vais là."],
+    ['Il a plus de dix ans.', 'dix', 'onze', 'Il a plus de onze ans.'], ["Aujourd'hui, ça va.", 'hui', 'demain', "Aujourd'demain, ça va."],
+    ["J'ai euh faim.", 'euh ', '', "J'ai faim."], ['Je vais là.', 'vais', 'suis', 'Je suis là.'],
+    ['Puis-je prendre un café ?', 'prendre', 'avoir', 'Puis-je avoir un café ?'], ['JE VAIS LÀ.', 'VAIS', 'SUIS', 'JE SUIS LÀ.'],
+    ["Ça m'énerve.", 'énerve', 'gêne', 'Ça me gêne.'], ['Je rêve de lire.', 'lire', 'écrire', "Je rêve d'écrire."],
+  ])('keeps the short word before a correction right: %j, %j to %j', (text, original, replacement, result) => {
+    const at = text.indexOf(original), item = { ...row(original, replacement), contextBefore: text.slice(0, at), contextAfter: text.slice(at + original.length) }
+    const [found] = analyzeSnapshot(input(text), [item]).pending
+    expect(found.original).toBe(text.slice(found.raw.start, found.raw.end))
+    expect(text.slice(0, found.raw.start) + found.replacement + text.slice(found.raw.end)).toBe(result)
+  })
+  it('never offers two corrections for the same short word', () => {
+    const items = [row('faut je', 'faut que je'), row('vais', 'aille')]
+    expect(analyzeSnapshot(input('Il faut je vais là.'), items).pending).toMatchObject([items[0]])
+  })
+  it('shows the error when a new wording covers the same words, whichever comes first', () => {
+    const items = [row('Je vais à le cinéma.', 'Je me rends au cinéma.', 'reformulate'), row('à le', 'au')]
+    for (const list of [items, [items[1], items[0]]]) {
+      expect(analyzeSnapshot(input('Je vais à le cinéma.'), list).pending.map(p => p.kind)).toEqual(['teach'])
+    }
+  })
+  it('never deletes all the words under a correction, which would make the session unreadable', () => {
+    const data = input('Bonjour. Bonjour je m’appelle Marie.')
+    const typed = transcript(history(documentText(data.transcript)), { type: 'teach', text: data.transcript.replace('.', '. Enchantée'), caret: 18 })
+    const fix = { ...row('Bonjour.', '', 'fix'), contextAfter: ' Bonjour je' }
+    const analysis = analyzeSnapshot(data, [fix])
+    expect(analysis.pending).toHaveLength(1)
+    expect(suggestions(typed.doc, analysis)).toEqual([])
+    expect(suggestions(transcript(typed, { type: 'undo' }).doc, analysis)).toHaveLength(1)
+    // A replacement still goes through and leaves a session that opens again.
+    const renamed = analyzeSnapshot(data, [{ ...fix, replacement: 'Bonsoir.' }])
+    const [item] = suggestions(typed.doc, renamed)
+    const { doc } = transcript(typed, acceptSuggestion(typed.doc, data, renamed, item, item.replacement)!.action)
+    const session = { ...newSession('fr-FR'), revision: 1 }
+    session.questions[0] = persist({ ...restore(session.questions[0]), history: history(doc) })
+    expect(validSession(session)).toBe(true)
+    expect(correctedText(doc)).toBe('Bonsoir. Enchantée Bonjour je m’appelle Marie.')
   })
   it('rejects split graphemes and stale targets', () => {
     const data = input('e\u0301 🎵 été')
@@ -205,7 +326,7 @@ describe('reviewed source coordinates', () => {
     expect(validSession(session)).toBe(true)
     expect(restore(structuredClone(session.questions[0])).analysis).toEqual(analysis)
     expect(restore(session.questions[1]).analysis).toBeUndefined()
-    expect(restore({ ...session.questions[0], analysis: { ...analysis, version: version + 1 } }).analysis).toBeUndefined()
+    expect(restore({ ...session.questions[0], analysis: { ...analysis, version: 1 } }).analysis).toBeUndefined()
   })
 })
 

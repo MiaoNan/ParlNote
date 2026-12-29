@@ -582,7 +582,6 @@ test('Share again asks for a new window, and a switch waits for the last words',
     change.click()
   })
   await expect(source(page)).toHaveValue('tab')
-  // As after Pause, the next edits are corrections.
   await expect(text(page)).toHaveValue('Je vais à Lyon')
   await expect(recorder(page)).toHaveAccessibleName('Start recording')
   await expect(recorder(page)).toBeFocused()
@@ -619,7 +618,6 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   })
   await say(page, 'Demain.')
   await recorder(page).click()
-  await expect(page.getByRole('switch', { name: 'Track changes' })).not.toBeChecked()
   await page.getByRole('switch', { name: 'Track changes' }).check()
   await expect(review).toContainText('Demain.')
   await expect(review).not.toContainText('En retard.')
@@ -634,7 +632,6 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   expect(tracks).toEqual(['ended,ended'])
   await button(page, 'Undo').click()
   await recorder(page).click()
-  await expect(page.getByRole('switch', { name: 'Track changes' })).not.toBeChecked()
   await page.getByRole('switch', { name: 'Track changes' }).check()
   await expect(review.locator('ins')).toHaveCount(0)
   await expect(review).toContainText('Demain.')

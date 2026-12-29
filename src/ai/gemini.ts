@@ -1,5 +1,5 @@
-import { model, type Input } from './config'
-import { instruction } from './prompt'
+import { model, supported, type Input } from './config'
+import { instructionFor } from './prompt'
 import { parseSuggestions, schema, type Proposal } from './schema'
 
 export interface Provider {
@@ -17,6 +17,8 @@ export function errorMessage(error: unknown) {
 }
 
 async function generate(key: string, signal: AbortSignal, input?: Input) {
+  const instruction = input && supported(input.target) ? instructionFor(input.target, input.level) : ''
+  if (input && !instruction) failure('AI suggestions are available for French only.')
   if (input && input.transcript.length + input.question.length > 100000) failure(tooLong)
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model.id + ':generateContent', {
     method: 'POST', signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -25,7 +27,10 @@ async function generate(key: string, signal: AbortSignal, input?: Input) {
       contents: [{ role: 'user', parts: [{ text: input ? JSON.stringify(input) : 'Reply with OK.' }] }],
       ...(input ? {
         systemInstruction: { parts: [{ text: instruction }] },
-        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
+        generationConfig: {
+          responseMimeType: 'application/json', responseJsonSchema: schema,
+          thinkingConfig: { thinkingLevel: model.thinking },
+        },
       } : {}),
     }),
   })

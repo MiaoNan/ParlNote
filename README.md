@@ -28,7 +28,7 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 ## Using ParlNote in a lesson
 
 1. **Add a question and capture an answer.** Optionally type or paste a prompt in the collapsible **Question** box above the transcript. Choose the language to transcribe, such as **French (France)**, and start recording (`R`), or type the answer directly. New phrases appear at the end of the transcript, and off-language fragments are filtered out automatically. You can edit earlier text while listening.
-2. **Review, then correct.** Manually pausing or stopping recording (`R`) leaves **Track changes** off. Fix speech recognition errors directly, then enable **Track changes** (`T`) to mark learner corrections. Red deletions are protected. Delete a selection before typing to record a correction. Direct edits to annotated words can remove their annotations. **Undo** restores them. You can resume recording at any time. If recording ends unexpectedly, tracking turns on for a nonempty transcript unless you are typing in it. Leaving during recording opens that answer in tracking mode when you return. Other page changes preserve your editing mode. None of these actions requests AI analysis.
+2. **Review, then correct.** Manually pausing or stopping recording (`R`) leaves **Track changes** off. Fix speech recognition errors directly, then enable **Track changes** (`T`) to mark learner corrections. Red deletions are protected. Delete a selection before typing to record a correction. Direct edits to annotated words can remove their annotations. **Undo** restores them. You can resume recording at any time. If recording ends unexpectedly, tracking turns on for a nonempty transcript unless you are typing in it. Leaving during recording opens that answer in tracking mode when you return. Other page changes preserve your editing mode. Pausing, leaving and returning never request AI analysis. In **Automatic** mode, turning on **Track changes** yourself does.
 3. **Suggest a reformulation.** With **Track changes** on, select text (such as *beaucoup aimé*) and start typing (*adoré*). The window shows your selection and proposed wording. Press `Enter` or **Done** to save, or `Esc` to cancel. Selecting text that overlaps an existing green highlight edits it in place and expands the highlight if the new selection is wider. Click a green suggestion to revise it, or clear it to remove it. Up and down arrows move between lines of the transcript.
 4. **Preview feedback.** Toggle **Preview** (`P`) to view a read-only version of the revised text, and toggle **Show markup** (`M`) to switch between the clean final text and the marked-up corrections and reformulations. Turn **Preview** off to resume editing. A live word count appears at the bottom of the sheet.
 5. **Move between questions.** Use **Previous page** / **Next page** (`←` / `→`) to navigate existing questions, and **New page** (`N`) in the recording toolbar to add a blank question at the end. Each question keeps its own prompt, transcript, feedback, and undo history.
@@ -65,7 +65,9 @@ ParlNote uses the browser’s Web Speech API and does not store audio. It never 
 
 ## Optional Gemini suggestions
 
-Open **AI settings** (sliders beside transcription), enter your own key from [Google AI Studio](https://aistudio.google.com/apikey) and select **Test connection** to send a short test without lesson content. Set the learner’s CEFR level and the explanation language if needed. **Auto** uses the target language for explanations. Corrections follow the selected speech locale.
+Suggestions are available for French only, **French (France)** and **French (Canada)**. For other languages no lesson text is analyzed or sent, and the sparkles say so.
+
+Open **AI settings** (sliders beside transcription), enter your own key from [Google AI Studio](https://aistudio.google.com/apikey) and select **Test connection** to send a short test without lesson content. Set the learner’s CEFR level and the explanation language if needed. **Lesson language** explains in French. Each level from A1 to C2 has its own rules for what to correct first, what to leave alone and how far a reformulation may go. **Auto** estimates the level from the transcript. Replacements follow the selected region, and words from other French-speaking regions, such as *fin de semaine*, are not treated as errors.
 
 - **Off** (default) keeps lesson text out of Gemini.
 - **Manual** analyzes the current question when you click **AI suggestions** (sparkles). This also enables tracking.
@@ -73,7 +75,7 @@ Open **AI settings** (sliders beside transcription), enter your own key from [Go
 
 Results, including empty lists, are cached per question in IndexedDB. Changing the source, prompt, locale, level or explanation language can require fresh analysis. The sparkles reopen cached results. **Regenerate** requests a new set, including previously dismissed items. Only accepted changes appear in the PDF. Verify each **possible recognition error** before updating the source. A **correction** adds tracked markup and a **reformulation** adds an optional alternative below the text. Text alone cannot prove how a word was pronounced or distinguish many silent endings.
 
-Analysis sends the current prompt, source transcript and relevant language settings to Google. Gemini receives no audio or other questions. Speech recognition has separate privacy settings. Avoid sensitive information. Google’s data handling and free quotas depend on your service and tier. [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) may be rate limited or incur charges on a billed project. ParlNote does not switch models on failure.
+Analysis sends the current prompt, source transcript and relevant language settings to Google. Gemini receives no audio or other questions. Speech recognition has separate privacy settings. Avoid sensitive information. Google’s data handling and free quotas depend on your service and tier. [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) may be rate limited or incur charges on a billed project. ParlNote does not switch models on failure.
 
 Preferences and pending suggestions survive a reload. The key is sent in the Gemini request header. By default it stays in page memory and is cleared on reload. **Remember API key on this device** stores an encrypted copy in IndexedDB separately from lessons. The browser also holds the decryption key. Anyone using the profile or scripts running on the same origin can access the credential. Use only on a private device. Uncheck to remove the saved copy and keep using the current key in this tab. Editing the key also turns off saving. **Clear API key** removes the saved copy, clears this tab’s key and cancels pending requests. Clearing session history leaves settings intact.
 
@@ -93,7 +95,7 @@ ParlNote uses React, TypeScript, and Vite. It runs entirely in the browser and r
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Run unit tests for French text comparison, edit history, session storage, audio sharing, and speech recognition. |
+| `npm test` | Run unit tests for French text comparison, edit history, session storage, audio sharing, speech recognition, and Gemini suggestions. |
 | `npm run test:browser` | Run Playwright tests in desktop Chrome on port 5185 with simulated speech. Print samples go to `test-results/`. |
 | `npm run build` | Check TypeScript types and build the production frontend. |
 

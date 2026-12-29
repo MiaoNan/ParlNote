@@ -3,9 +3,10 @@ import { plain } from '../comparison/compare'
 const kinds = ['fix', 'teach', 'reformulate'] as const
 const confidence = ['high', 'medium', 'low'] as const
 const string = { type: 'string' }
+// The model writes the fields in this order, so it compares the words before it names the kind.
 const properties = {
-  kind: { ...string, enum: kinds }, original: string, replacement: string, contextBefore: string,
-  contextAfter: string, category: string, reason: string, confidence: { ...string, enum: confidence },
+  contextBefore: string, original: string, contextAfter: string, replacement: string,
+  kind: { ...string, enum: kinds }, category: string, reason: string, confidence: { ...string, enum: confidence },
 }
 export const suggestionLimit = 12
 export const schema = {
@@ -32,9 +33,9 @@ export function validProposal(value: unknown): value is Proposal {
 
 export function parseSuggestions(value: unknown): Proposal[] {
   const rows = (value as { suggestions?: unknown })?.suggestions
-  if (!Array.isArray(rows) || rows.length > suggestionLimit || !rows.every(validProposal)) {
-    throw new Error('Invalid suggestion format')
-  }
+  // One unusable suggestion must not cost the teacher the others.
+  const valid = Array.isArray(rows) ? rows.filter(validProposal).slice(0, suggestionLimit) : []
+  if (!Array.isArray(rows) || (rows.length && !valid.length)) throw new Error('Invalid suggestion format')
   // Strip unrequested fields, including any positions supplied by the model.
-  return rows.map(row => Object.fromEntries(Object.keys(properties).map(k => [k, row[k as keyof Proposal]])) as Proposal)
+  return valid.map(row => Object.fromEntries(Object.keys(properties).map(k => [k, row[k as keyof Proposal]])) as Proposal)
 }
