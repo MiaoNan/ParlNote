@@ -34,7 +34,7 @@ describe('Gemini boundary', () => {
     expect(options.body).not.toContain(key)
     const { contents, generationConfig } = JSON.parse(options.body)
     expect(JSON.parse(contents[0].parts[0].text)).toEqual(data)
-    expect(generationConfig).toMatchObject({ responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } })
+    expect(generationConfig).toMatchObject({ responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'medium' } })
     const { maxItems, items } = generationConfig.responseJsonSchema.properties.suggestions
     expect(maxItems).toBe(12)
     expect(items.properties.kind.enum).toEqual(['fix', 'teach', 'reformulate'])
@@ -122,7 +122,7 @@ describe('reviewed source coordinates', () => {
     ['a typographic apostrophe', "Samedi, j'ai allé au marché.", { original: 'j’ai allé', contextBefore: 'Samedi, ' }, "j'ai allé", 8],
     ['a plain space for a no-break space', 'Tu va où\u00a0? Oui.', { original: 'va où ?' }, 'va où\u00a0?', 3],
     ['a context with the mistake corrected', 'Hier je va à le marché.', { original: 'à le', contextBefore: 'je vais ', contextAfter: ' marché.' }, 'à le', 11],
-    ['a space for a line break', 'Bonjour.\nJe va bien.', { original: 'va', contextBefore: 'Bonjour. Je ', contextAfter: ' bien.' }, 'va', 12],
+    ['a space for a line break', 'Bonjour.\nTu va bien.', { original: 'va', contextBefore: 'Bonjour. Tu ', contextAfter: ' bien.' }, 'va', 12],
   ])('finds the words despite %s, and keeps the spelling of the transcript', (_name, text, copy, original, start) => {
     const data = input(text)
     const analysis = analyzeSnapshot(data, [{ ...row(copy.original), ...copy }])
@@ -150,6 +150,37 @@ describe('reviewed source coordinates', () => {
     const [item] = suggestions(doc, analysis)
     const done = acceptSuggestion(doc, data, analysis, item, item.replacement)!
     expect(correctedText(transcript(history(doc), done.action).doc)).toBe(result)
+  })
+  // The first rows of both tables are answers of the real model.
+  it.each([
+    ['arrive', 'arrivent', 'fix'], ['aller', 'allé', 'fix'], ['me manque', 'me manquent', 'fix'], ['voyagerai', 'voyagerais', 'fix'],
+    ['deux an', 'deux ans', 'fix'], ['partie', 'parti', 'fix'], ['voyagerait', 'voyageraient', 'fix'], ['peut', 'peux', 'fix'],
+    ['Allez', 'allé', 'fix'], ['vue', 'vus', 'fix'], ['née', 'nés', 'fix'], ['souvient', 'souviens', 'fix'], ['les ami', 'les amis', 'fix'],
+    ['le', 'les', 'teach'], ['de', 'des', 'teach'], ['petit', 'petite', 'teach'], ['prend', 'prennent', 'teach'], ['mange', 'mangé', 'teach'],
+    ['est', 'soit', 'teach'], ['10 ans', '12 ans', 'teach'], ['beaucoup amis', 'beaucoup d’amis', 'teach'],
+    ['comme', 'comment', 'teach'], ['que il', "qu'il", 'teach'], ['il aime', 'ils aiment', 'teach'], ['leur amis', 'leurs amis', 'teach'],
+    ['au États-Unis', 'aux États-Unis', 'teach'], ['vient', 'vie', 'teach'], ['ce', 'cet', 'teach'], ['pas mal', 'pas bon', 'teach'],
+  ])('a correction from %j to %j is a %s, because only what is heard is the student’s mistake', (original, replacement, kind) => {
+    expect(analyzeSnapshot(input(`Bon, ${original} !`), [{ ...row(original, replacement), contextBefore: 'Bon, ' }]).pending)
+      .toMatchObject([{ kind, original, replacement }])
+  })
+  it.each([
+    ["Hier j'ai allé au bal.", 'ai allé', 'suis allé', "Hier je suis allé au bal."], ['J’ai parti à midi.', 'ai parti', 'suis parti', 'Je suis parti à midi.'],
+    ['Il faut que je vais là.', 'vais', 'aille', "Il faut que j'aille là."], ['Je crois que Léa a fini. L’ami rit.', 'Léa', 'elle', 'Je crois qu’elle a fini. L’ami rit.'],
+    ["Je n'ai pas là.", 'ai', 'suis', 'Je ne suis pas là.'], ["J'ai peur.", 'ai peur', 'hésite', "J'hésite."], ['Je vais là.', 'vais', 'y vais', "J'y vais là."],
+    ['Il a plus de dix ans.', 'dix', 'onze', 'Il a plus de onze ans.'], ["Aujourd'hui, ça va.", 'hui', 'demain', "Aujourd'demain, ça va."],
+    ["J'ai euh faim.", 'euh ', '', "J'ai faim."], ['Je vais là.', 'vais', 'suis', 'Je suis là.'],
+    ['Puis-je prendre un café ?', 'prendre', 'avoir', 'Puis-je avoir un café ?'], ['JE VAIS LÀ.', 'VAIS', 'SUIS', 'JE SUIS LÀ.'],
+    ["Ça m'énerve.", 'énerve', 'gêne', 'Ça me gêne.'], ['Je rêve de lire.', 'lire', 'écrire', "Je rêve d'écrire."],
+  ])('keeps the short word before a correction right: %j, %j to %j', (text, original, replacement, result) => {
+    const at = text.indexOf(original), item = { ...row(original, replacement), contextBefore: text.slice(0, at), contextAfter: text.slice(at + original.length) }
+    const [found] = analyzeSnapshot(input(text), [item]).pending
+    expect(found.original).toBe(text.slice(found.raw.start, found.raw.end))
+    expect(text.slice(0, found.raw.start) + found.replacement + text.slice(found.raw.end)).toBe(result)
+  })
+  it('never offers two corrections for the same short word', () => {
+    const items = [row('faut je', 'faut que je'), row('vais', 'aille')]
+    expect(analyzeSnapshot(input('Il faut je vais là.'), items).pending).toMatchObject([items[0]])
   })
   it('shows the error when a new wording covers the same words, whichever comes first', () => {
     const items = [row('Je vais à le cinéma.', 'Je me rends au cinéma.', 'reformulate'), row('à le', 'au')]

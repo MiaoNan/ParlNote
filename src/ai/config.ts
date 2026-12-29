@@ -1,4 +1,4 @@
-export const model = { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', thinking: 'low' }
+export const model = { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', thinking: 'medium' }
 export const version = 2 // Bump when the prompt, response contract or stored anchors change.
 // Suggestions are French only for now. A new target needs its own rules in prompt.ts.
 export const targets = ['fr-FR', 'fr-CA'] as const

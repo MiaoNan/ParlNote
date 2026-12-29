@@ -71,16 +71,39 @@ function inStyle(original: string, replacement: string) {
   return original.slice(0, from) + replacement.slice(from, replacement.length - to) + original.slice(original.length - to)
 }
 
+// "ai" to "suis" also turns "j’" into "je", and "vais" to "aille" turns "je" into "j’".
+// Gemini can leave the short word out. Before h and most words with y, both exist.
+function withShortWord(source: string, raw: Span, replacement: string) {
+  const [short, letters, end] = /(?<![\p{L}\p{M}-])(j|m|n|d|qu)(e |['’])$/iu.exec(source.slice(0, raw.start)) ?? []
+  const elided = !/e/i.test(end), vowel = /^((?!onz|oui)[aàâæeéèêëiîïoôœuùûü]|y\b)/i.test(replacement)
+  if (!short || elided === vowel || !/^([^\P{L}hy]|y\b)/iu.test(replacement)) return { raw, replacement }
+  const apostrophe = source.includes('’') ? '’' : "'"
+  return { raw: { ...raw, start: raw.start - short.length }, replacement: letters + (elided ? 'e ' : apostrophe) + replacement }
+}
+
+// Nobody hears these endings: an/ans, arrive/arrivent, aller/allé, parti/partie, voyagerai/voyagerait.
+// A mistake that can be heard must stay one, so the plurals heard before a vowel (ils aiment) are left out.
+const sound = (text: string) => text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.map(word => word
+  .replace(/(?<=.{3}|[^e])(?<!^(il|elle|leur|autre|quel|quelle|quelque))s$/, '')
+  .replace(/(?<=.{3})(?<!^comm|[tv]i)ent$/, 'e')
+  .replace(/e[rz]$/, 'é')
+  .replace(/(?<=[ié]|[^q]u)e$/, '')
+  .replace(/(?<=[^e])(?<!^au)[tx]$/, '')).join(' ')
+
 export function analyzeSnapshot(input: Input, proposals: Proposal[]): Analysis {
   const pending: Anchored[] = []
   // An error matters more than a nicer wording of the same words.
   const errorsFirst = [...proposals].sort((a, b) => Number(a.kind === 'reformulate') - Number(b.kind === 'reformulate'))
   for (const proposal of errorsFirst) {
-    const raw = locatePhrase(input.transcript, proposal)
-    if (!raw || pending.some(other => overlaps(other.raw, raw))) continue
+    const place = locatePhrase(input.transcript, proposal)
+    if (!place) continue
+    const { raw, replacement } = withShortWord(input.transcript, place, proposal.replacement)
+    if (pending.some(other => overlaps(other.raw, raw))) continue
     // Later checks compare with the transcript, so keep its spelling and not the model's copy.
     const original = input.transcript.slice(raw.start, raw.end)
-    const item = { ...proposal, original, replacement: inStyle(original, proposal.replacement), raw }
+    const item = { ...proposal, original, replacement: inStyle(original, replacement), raw }
+    // The recognizer chose the spelling, so it is never marked as the student's mistake.
+    if (item.kind === 'teach' && sound(original) === sound(replacement)) item.kind = 'fix'
     if (validProposal(item)) pending.push(item)
   }
   pending.sort((a, b) => a.raw.start - b.raw.start)
