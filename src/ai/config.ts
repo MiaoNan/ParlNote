@@ -1,9 +1,13 @@
-export const model = { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite' }
-export const version = 1 // Bump when the prompt, response contract or stored anchors change.
+export const model = { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', thinking: 'low' }
+export const version = 2 // Bump when the prompt, response contract or stored anchors change.
+// Suggestions are French only for now. A new target needs its own rules in prompt.ts.
+export const targets = ['fr-FR', 'fr-CA'] as const
+export type Target = typeof targets[number]
+export const supported = (language: string): language is Target => targets.some(target => target === language)
 export const modes = ['Off', 'Manual', 'Automatic'] as const
 export const levels = ['Auto', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 export const explanations = {
-  Auto: 'Auto', en: 'English', fr: 'French', 'zh-CN': 'Simplified Chinese', ja: 'Japanese', ko: 'Korean',
+  Auto: 'Lesson language', en: 'English', fr: 'French', 'zh-CN': 'Simplified Chinese', ja: 'Japanese', ko: 'Korean',
 }
 export type Preferences = {
   mode: typeof modes[number]
@@ -28,5 +32,5 @@ export function inputFor(transcript: string, question: string, target: string, p
 
 // An exact serialized key avoids collisions and async hashing during editor events.
 export function fingerprint(input: Input) {
-  return JSON.stringify([version, model.id, input.target, input.level, input.explanation, input.question, input.transcript])
+  return JSON.stringify([version, model.id, model.thinking, input.target, input.level, input.explanation, input.question, input.transcript])
 }

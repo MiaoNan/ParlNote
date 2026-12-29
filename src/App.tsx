@@ -464,7 +464,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       </header>
       <SessionBar empty={!hasSessionContent && !mic.interim} session={session} busy={mic.busy} request={leave} />
       <main className="frame">
-        <Recorder mic={mic} audio={audio} onStart={exitPreview} settings={<AISettings dialog={ai.dialog} />} />
+        <Recorder mic={mic} audio={audio} onStart={exitPreview} settings={<AISettings dialog={ai.dialog} language={mic.language} />} />
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" data-example={sample || undefined} aria-label="Transcript workspace" lang={mic.language}>
           <QuestionPrompt number={index + 1} total={questions.length}
@@ -564,7 +564,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                       }
                     }} />}
               <button ref={assistant} className="icon-btn assistant" aria-label="AI suggestions" aria-haspopup="dialog"
-                aria-expanded={ai.showing} aria-busy={ai.loading} disabled={!canTrack}
+                aria-expanded={ai.showing} aria-busy={ai.loading} disabled={ai.french && !canTrack}
+                aria-disabled={!ai.french || undefined} aria-description={ai.french ? undefined : 'French only for now'}
                 data-tip={ai.hint} data-error={!!ai.error}
                 onClick={() => ai.toggle(() => {
                   if (interrupted) mic.stop()
