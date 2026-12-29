@@ -1,34 +1,47 @@
+import type { useAnalysis } from '../ai/useAnalysis'
+import { validProposal } from '../ai/schema'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react'
 import { locate } from './Editor'
 import type { Suggestion } from './suggestions'
 
 const labels = {
-  fix: ['Check recognition', 'Updates the transcript without marking a correction.', 'Confirm transcript fix'],
-  teach: ['Grammar', 'Adds a correction for the student.', 'Mark correction'],
+  fix: ['Possible recognition error', 'Updates the transcript without marking a correction.', 'Confirm transcript fix'],
+  teach: ['Correction', 'Adds a correction for the student.', 'Mark correction'],
   reformulate: ['Reformulation', 'Keeps the original wording and adds an alternative below it.', 'Add reformulation'],
 }
 
-export function SuggestionPanel({ items, apply, dismiss, close }: {
-  items: Suggestion[]
-  apply: (item: Suggestion, value: string) => void
-  dismiss: (item: Suggestion) => void
-  close: () => void
+export function SuggestionPanel({ ai, language, close }: {
+  ai: ReturnType<typeof useAnalysis>; language: string; close: () => void
 }) {
+  const { items, apply, dismiss, loading, error, setup, regenerate } = ai
   const panel = useRef<HTMLElement>(null)
   const [position, setPosition] = useState(0)
   const [draft, setDraft] = useState<{ item: Suggestion; value: string }>()
   const index = Math.min(position, items.length - 1)
-  const item = items[index]
+  const item = loading || error ? undefined : items[index]
   const editing = draft && draft.item === item
-  const value = editing ? draft.value : item?.replacement
+  const value = editing ? draft.value : item?.replacement ?? ''
   const [category, effect, action] = item ? labels[item.kind] : []
   function go(next: number) {
     setDraft(undefined)
     setPosition(next)
   }
 
-  useLayoutEffect(() => { panel.current?.focus({ preventScroll: true }) }, [])
+  useLayoutEffect(() => {
+    const drawer = panel.current!
+    if (document.activeElement?.matches('.assistant')) drawer.focus({ preventScroll: true })
+    // Extend the page below the footer so every control can scroll above the overlay.
+    const root = document.documentElement
+    const update = () => root.style.setProperty('--suggestion-space', drawer.offsetHeight + 'px')
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(drawer)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--suggestion-space')
+    }
+  }, [])
   useLayoutEffect(() => {
     const field = document.querySelector<HTMLElement>('.manuscript.review')
     const surface = field?.parentElement
@@ -47,12 +60,10 @@ export function SuggestionPanel({ items, apply, dismiss, close }: {
     if (document.activeElement !== field) {
       const area = surface.getBoundingClientRect()
       const line = ranges[index].getBoundingClientRect()
-      if (line.top < area.top || line.bottom > area.bottom) {
-        surface.scrollTop += line.top - area.top - area.height / 3
+      const bottom = Math.min(area.bottom, panel.current!.getBoundingClientRect().top)
+      if (bottom > area.top && (line.top < area.top || line.bottom > bottom)) {
+        surface.scrollTop += line.top - area.top - (bottom - area.top) / 3
       }
-      const target = ranges[index].getBoundingClientRect()
-      const bottom = panel.current!.getBoundingClientRect().top
-      if (target.top < 0 || target.bottom > bottom) window.scrollBy(0, target.top - bottom / 3)
     }
     return () => {
       CSS.highlights?.delete('suggested')
@@ -79,27 +90,32 @@ export function SuggestionPanel({ items, apply, dismiss, close }: {
         </>}
         <button className="icon-btn" aria-label="Close suggestions" data-key="Esc" onClick={close}><X size={17} /></button>
       </div>
-      {item ? <>
+      {loading ? <p role="status">Analyzing this transcript…</p> : error ? <p role="alert">{error}</p> : item ? <>
         <div className="suggestion-change" aria-live="polite">
           <strong>{category}</strong>
-          <span lang="fr">{item.original}</span><ArrowRight size={16} />
-          {editing ? <textarea autoFocus aria-label="Edit suggestion" lang="fr" rows={2} value={value}
+          <span lang={language}>{item.original}</span><ArrowRight size={16} />
+          {editing ? <textarea autoFocus aria-label="Edit suggestion" lang={language} rows={2} value={value}
             onChange={event => setDraft({ item, value: event.target.value })} />
-            : <b lang="fr">{value}</b>}
+            : <b lang={language}>{value || 'Delete'}</b>}
         </div>
-        <p lang={item.kind === 'fix' ? 'en' : 'fr'}>{item.reason}</p>
+        <p lang={ai.explanation}>{item.reason}</p>
         <p className="suggestion-effect">{effect}</p>
         <div className="suggestion-actions">
-          <button className="primary" data-tip={effect} disabled={!value.trim() || value.trim() === item.original}
-            onClick={() => { go(index); apply(item, value.trim()) }}>{action}</button>
+          <button className="primary" data-tip={effect} disabled={!validProposal({ ...item, replacement: value })}
+            onClick={() => { go(index); apply(item, value) }}>{action}</button>
           {item.kind !== 'fix' && <button data-tip={editing ? 'Restore the suggested wording' : 'Adjust the wording before accepting'}
             onClick={() => setDraft(editing ? undefined : { item, value })}>
             {editing ? 'Cancel edit' : 'Edit'}
           </button>}
           <button data-tip="Skip this suggestion and keep your text" onClick={() => { go(index); dismiss(item) }}>Dismiss</button>
         </div>
-      </> : <p role="status">No pending suggestions. The demo only recognizes a few French phrases. Try “Nous allait au cinéma.”</p>}
-      <small>Offline demo · Preset suggestions only · No text sent</small>
+      </> : <p role="status">{ai.cached ? 'No pending suggestions.' : 'No analysis for this text and settings.'}</p>}
+      <div className="ai-footer">
+        <small>{setup || 'Google Gemini · Check suggestions before applying.'}</small>
+        <button className="link" disabled={loading} onClick={() => { go(0); regenerate() }}>
+          {setup ? 'AI settings' : error ? 'Retry' : 'Regenerate'}
+        </button>
+      </div>
     </div>
   </aside>
 }

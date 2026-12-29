@@ -409,8 +409,9 @@ function Reformulation({ draft, field, surface, input, begin, close, cancel }: {
         e.preventDefault()
         close()
       }} />
-    <div>
+    <div className="reformulation-actions">
       <span>Enter to save, Esc to cancel</span>
+      <button type="button" className="link" onClick={cancel}>Cancel</button>
       <button className="primary" onClick={() => close()}>Done</button>
     </div>
   </div>

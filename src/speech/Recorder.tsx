@@ -1,5 +1,5 @@
 import { languages } from './languages'
-import { useRef, type MouseEvent } from 'react'
+import { useRef, type MouseEvent, type ReactNode } from 'react'
 import { AudioLines, ChevronDown, Cloud, Laptop, LoaderCircle, Mic, Pause, Play } from 'lucide-react'
 import { time } from '../transcript/transcript'
 import type { Processing } from './speech'
@@ -11,8 +11,7 @@ import type { SharedAudio } from '../audio/useCapture'
 
 type MicState = ReturnType<typeof useSpeech>
 
-const shortPhraseHint = 'Basic on-device recognition works best with short phrases.'
-const browserHint = 'Audio may be sent to the browser’s speech service and may require internet access.'
+const modes = { browser: 'Online transcription', local: 'Offline transcription' }
 
 export function Language({ mic, locked }: { mic: MicState; locked: boolean }) {
   const selected = languages.find(item => item.code === mic.language) ?? languages[0]
@@ -28,8 +27,8 @@ export function Language({ mic, locked }: { mic: MicState; locked: boolean }) {
   </label>
 }
 
-export function Recorder({ mic, audio, onStart }: {
-  mic: MicState; audio: SharedAudio; onStart: () => void
+export function Recorder({ mic, audio, onStart, settings }: {
+  mic: MicState; audio: SharedAudio; onStart: () => void; settings: ReactNode
 }) {
   const listening = mic.phase === 'Listening'
   const idle = !listening && !mic.busy
@@ -38,7 +37,6 @@ export function Recorder({ mic, audio, onStart }: {
   const label = listening ? 'Pause' : mic.phase === 'Starting' ? 'Starting… Click to cancel'
     : mic.busy ? mic.phaseLabel + '…' : mic.canResume ? 'Resume' : 'Start recording'
   const local = mic.mode === 'local'
-  const hint = local ? shortPhraseHint : browserHint
   const { sound, missing } = useLevel(audio.capture, canStop)
   const problem = mic.problem
   const button = useRef<HTMLButtonElement>(null)
@@ -82,22 +80,24 @@ export function Recorder({ mic, audio, onStart }: {
         <div className="recognition-controls">
           <span className="rule" />
           <SourcePicker source={mic.source} locked={!idle} choose={mic.chooseSource} />
-          <label className="picker" data-tip={local ? 'On-device only' : 'Browser service (may send audio online)'}>
+          <label className="picker" data-tip={modes[mic.mode]}>
             {local ? <Laptop size={19} aria-hidden="true" /> : <Cloud size={19} aria-hidden="true" />}
             <ChevronDown size={14} />
             <select aria-label="Recognition mode" value={mic.mode} disabled={!idle}
               onChange={e => mic.chooseMode(e.target.value as Processing)}>
-              <option value="local">On-device only</option>
-              <option value="browser">Browser service (may send audio online)</option>
+              {Object.entries(modes).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
             </select>
           </label>
-          <div className="basic-hint" role={local ? 'status' : 'note'}>{hint}</div>
+          {settings}
+          <div className="basic-hint" aria-live="polite">
+            {mic.phase === 'Installing' && 'Downloading speech model…'}
+          </div>
         </div>
       </div>
     </div>
-    {/* A problem says what to do next, so the general steps would only repeat it. */}
     {mic.source !== 'microphone' && (audio.capture || !problem) && <Sharing source={mic.source} capture={audio.capture}
-      ended={audio.ended && !mic.message} recording={listening || mic.busy} sound={missing ? '' : sound} stop={act(mic.stopSharing)} />}
+      showHint={mic.showSourceHint} ended={audio.ended && !mic.message} recording={listening || mic.busy}
+      sound={missing ? '' : sound} stop={act(mic.stopSharing)} />}
     {missing && <div role="status" className="notice">
       {sound === 'Audio muted by the browser' ? 'Audio muted by the browser. Check the sound in the meeting.'
         : 'No audio detected. Check that the student is speaking and that audio sharing is enabled.'}{' '}

@@ -1,14 +1,16 @@
+import { restoreAnalysis, type Analysis } from '../editor/suggestions'
 import { languages } from '../speech/languages'
 import { history, type DocumentText, type Edit, type History, type View } from '../transcript/transcript'
 import type { Processing } from '../speech/speech'
 import { sources, type Source } from '../audio/capture'
 
 export type Preferences = { language: string; mode: Processing; source: Source }
-export const defaults: Preferences = { language: 'fr-FR', mode: 'local', source: 'microphone' }
+export const defaults: Preferences = { language: 'fr-FR', mode: 'browser', source: 'microphone' }
 
 export type PersistedQuestion = {
   id: string
   doc: DocumentText
+  analysis?: Analysis
   prompt?: string
   promptCollapsed?: boolean
   view: View
@@ -41,7 +43,7 @@ export function blankQuestion(): Question {
 }
 
 export function restore({ doc, ...question }: PersistedQuestion): Question {
-  return { ...question, history: history(doc) }
+  return { ...question, analysis: restoreAnalysis(question.analysis), history: history(doc) }
 }
 
 export function persist({ history, ...question }: Question): PersistedQuestion {
@@ -69,7 +71,7 @@ export function preferences(value: unknown): Preferences {
   const p = value as Preferences | undefined
   return {
     language: p && locale(p.language) ? p.language : defaults.language,
-    mode: p?.mode === 'browser' ? 'browser' : 'local',
+    mode: p?.mode === 'local' ? 'local' : defaults.mode,
     source: sources.find(source => source === p?.source) ?? defaults.source,
   }
 }

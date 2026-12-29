@@ -24,7 +24,7 @@ export function useSpeech(
   const [warning, setWarning] = useState(initialWarning)
   const [interim, setInterim] = useState('')
   const [elapsed, setElapsed] = useState(recordedMs)
-  const [basic, setBasic] = useState(false)
+  const [showSourceHint, setShowSourceHint] = useState(false)
   const total = useRef(recordedMs)
   const since = useRef<number | null>(null)
   const heard = useRef(false)
@@ -90,8 +90,7 @@ export function useSpeech(
     shared.current = null
     freezeTimer()
     setInterim('')
-    setBasic(false)
-    // Review replaces the text field, so an accent still being composed never ends.
+    // Flush final phrases held during text composition before leaving this page.
     if (stopping.current) onStop()
     setPhase(stopping.current ? 'Stopped' : 'Interrupted')
     setMessage(error ?? (stopping.current ? '' : 'Recognition ended. Continue when you’re ready.'))
@@ -133,6 +132,7 @@ export function useSpeech(
     const kept = source !== 'microphone' && audio.holds(source)
     resetNotice()
     heard.current = false
+    setShowSourceHint(false)
     setPhase(setup ? 'Installing' : 'Starting')
     try {
       if (setup) {
@@ -179,7 +179,6 @@ export function useSpeech(
       if (!current()) return
       if (source === 'microphone') {
         active.current = run
-        setBasic(run.basic)
         run.start()
         return
       }
@@ -194,7 +193,6 @@ export function useSpeech(
       active.current = run
       shared.current = capture
       capture.track.enabled = true
-      setBasic(run.basic)
       setPhase('Starting')
       try {
         run.start(capture.track)
@@ -207,7 +205,6 @@ export function useSpeech(
       if (err instanceof CaptureProblem) {
         active.current = null
         shared.current = null
-        setBasic(false)
         resetNotice()
         setProblem(err)
         return
@@ -235,6 +232,7 @@ export function useSpeech(
 
   function chooseSource(to: Source) {
     if (to !== source) {
+      setShowSourceHint(to !== 'microphone')
       setCanResume(false)
       audio.release()
     }
@@ -250,9 +248,10 @@ export function useSpeech(
   }
 
   return {
+    interruptedAfterStart: phase === 'Interrupted' && heard.current,
     canResume: canResume && (source === 'microphone' || audio.holds(source)),
     phaseLabel: phase === 'Stopping' ? 'Pausing' : phase === 'Stopped' ? 'Paused' : phase,
-    language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, basic, start, stop,
+    language, mode, source, phase, message, problem, warning, interim, elapsed, recorded, showSourceHint, start, stop,
     dismissWarning(keepMessage = false) {
       setWarning('')
       if (keepMessage) return

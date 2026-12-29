@@ -1,6 +1,7 @@
 import { Tooltips } from './editor/Tooltips'
 import { SuggestionPanel } from './editor/SuggestionPanel'
-import { suggestions, acceptSuggestion } from './editor/suggestions'
+import { AIConfiguration, AISettings } from './ai/Settings'
+import { useAnalysis } from './ai/useAnalysis'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FileDiff, FilePlus, FileText, Keyboard, PenLine, Redo2, Sparkles, TextCursorInput, Undo2, X } from 'lucide-react'
@@ -106,7 +107,7 @@ export default function App() {
   }, [repository])
   // No editable workspace or autosave exists until recovery has finished.
   if (!start) return <div className="frame py-6">Opening ParlNote…</div>
-  return <Lesson key={start.key} initial={start} repository={repository} replace={replace} />
+  return <AIConfiguration><Lesson key={start.key} initial={start} repository={repository} replace={replace} /></AIConfiguration>
 }
 
 function Lesson({ initial, repository, replace }: {
@@ -167,15 +168,12 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const origin = useRef<number | null>(initial.duration && !initial.previewing ? performance.now() : null)
   const duration = useRef(initial.duration)
   const pending = useRef<{ id: string; originalTranscript: string; timestampMs: number }[] | null>(null)
-  const transition = useRef<Departure | null>(null)
+  const transition = useRef<{ action: Departure; reviewOnReturn: boolean; warning: string } | null>(null)
   const place = useRef<Place | null>(null)
   // The caret was in the text when a click opened the preview.
   const wrote = useRef(false)
   // Track changes was on when the text went away. Undo and Redo bring back both.
   const tracked = useRef(false)
-  const shown = useRef('')
-  // The text field is open for dictation, not because the teacher chose Fix transcript.
-  const dictated = useRef(false)
   const [pageHint, setPageHint] = useState(0)
   const hasText = !!doc.text.trim()
   const hasPageContent = hasText || !!prompt.trim()
@@ -212,29 +210,21 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const reviewing = (tracking || previewing) && hasPageContent
 
   const assistant = useRef<HTMLButtonElement>(null)
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
-  const [dismissed, setDismissed] = useState<string[]>([])
-  const showingSuggestions = suggestionsOpen && canTrack && tracking
-  const items = useMemo(() => showingSuggestions
-    ? suggestions(doc).filter(item => !dismissed.includes(item.id)) : [], [showingSuggestions, doc, dismissed])
-  useEffect(() => {
-    if (!showingSuggestions) setSuggestionsOpen(false)
-    if (!hasText) setDismissed([])
-  }, [showingSuggestions, hasText])
+  const ai = useAnalysis(doc, prompt, mic.language, initial.analysis, canTrack && !session.busy, tracking, dispatch)
 
-  function snapshot(leaving = false) {
+  function snapshot() {
     return {
       id: initial.id, prompt, promptCollapsed, history: current, view, previewing, example,
-      review: review || (hasText && leaving && dictated.current),
+      review: review || (hasText && transition.current?.reviewOnReturn === true), analysis: ai.analysis,
       duration: elapsed(), recorded: mic.recorded(), warning: mic.warning,
     }
   }
 
   // The question in the array is the one we arrived with. Always overlay
   // the live reducer's document, even when the teacher never changes pages.
-  function stage(leaving = false, immediate = false) {
+  function stage(immediate = false) {
     const next = questions.slice()
-    next[index] = snapshot(leaving)
+    next[index] = snapshot()
     writer.stage(next, index, title, mic, immediate)
   }
 
@@ -243,9 +233,9 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   const lastPreview = useRef(previewing)
   const mounted = useRef(false)
   useLayoutEffect(() => {
-    if (mounted.current) stage(false, previewing && !lastPreview.current)
+    if (mounted.current) stage(previewing && !lastPreview.current)
     lastPreview.current = previewing
-  }, [doc, prompt, promptCollapsed, review, previewing, view, example, title, mic.language, mic.mode, mic.source, mic.warning, clock, listening])
+  }, [doc, ai.analysis, prompt, promptCollapsed, review, previewing, view, example, title, mic.language, mic.mode, mic.source, mic.warning, clock, listening])
 
   const flush = useEffectEvent(() => {
     if (listening) stage()
@@ -296,12 +286,14 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   function leave(action: Departure) {
     if (recording || (interrupted && action !== 'print')) {
       // Wait for any final result from stop() before snapshotting this question.
-      // After an interruption there is none, but stop() clears it and opens review.
-      transition.current = action
-      shown.current = mic.warning
+      // Remember the intent before stop() delivers the last words. An ordinary
+      // page change after a pause keeps the teacher's chosen editing mode.
+      const navigating = typeof action === 'number' || action === 'new'
+        || (typeof action === 'object' && (action.type === 'new' || action.type === 'open'))
+      transition.current = { action, reviewOnReturn: listening && navigating, warning: mic.warning }
       mic.stop()
     } else if (typeof action === 'object') {
-      if (transition.current && dictated.current && hasText) stage(true)
+      if (transition.current) stage(true)
       void session.change(action)
     } else if (action === 'print') {
       void writer.flush()
@@ -313,14 +305,12 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       origin.current = null
       dispatch({ type: 'dismiss' })
       setPreviewing(true)
-      // Preview stops dictation, so Edit opens review as Pause does.
-      if (dictated.current) setReview(true)
       setView('Corrections')
     } else {
       // The teacher left before a new warning could appear here.
-      const warning = transition.current !== null && mic.warning !== shown.current ? `Question ${index + 1}: ${mic.warning}` : ''
+      const warning = transition.current !== null && mic.warning !== transition.current.warning ? `Question ${index + 1}: ${mic.warning}` : ''
       move(action, {
-        ...snapshot(true), history: transcript(current, { type: 'dismiss' }),
+        ...snapshot(), history: transcript(current, { type: 'dismiss' }),
       }, { language: mic.language, mode: mic.mode, source: mic.source, unavailable: mic.phase === 'Recognition unavailable' }, warning)
     }
   }
@@ -328,19 +318,16 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
   useEffect(() => {
     if (mic.phase === 'Listening') {
       origin.current ??= performance.now()
-      dictated.current = true
+      tracked.current = false
       setReview(false)
       setArrival('')
     }
-    // A teacher who is typing keeps the text field. Without it, the next letters would be shortcuts.
-    const typing = document.activeElement?.matches('.manuscript')
-    if (interrupted && dictated.current && hasText && !pending.current && !typing) beginReview()
+    // Restore the editing mode only. Only the explicit toggle requests automatic AI.
+    if (mic.interruptedAfterStart && hasText && !pending.current && !document.activeElement?.matches('textarea.manuscript')) {
+      beginReview()
+    }
     if (mic.phase === 'Stopped') {
-      const action = transition.current
-      if (action !== null) leave(action)
-      if (hasText && (action === 'print' || (action === null && !typing))) beginReview()
-      // Nothing was dictated, so what the teacher types next is not a dictation.
-      if (!hasText) dictated.current = false
+      if (transition.current) leave(transition.current.action)
       transition.current = null
     }
   }, [mic.phase])
@@ -351,14 +338,24 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
     setReview(false)
   }, [hasText])
 
+  // Preserve the interruption notice for someone already typing until they leave the field.
+  const typingAtInterruption = useRef(false)
+  useLayoutEffect(() => {
+    const field = document.activeElement
+    typingAtInterruption.current = interrupted && !!field?.matches('textarea.manuscript')
+    if (!typingAtInterruption.current || !field) return
+    const left = () => { typingAtInterruption.current = false }
+    field.addEventListener('blur', left)
+    return () => field.removeEventListener('blur', left)
+  }, [interrupted])
+
   // Only transcript edits dismiss speech warnings.
   const previousEdit = useRef({ doc, past })
   useEffect(() => {
     const previous = previousEdit.current
     previousEdit.current = { doc, past }
     if (previous.doc === doc || previous.past === past) return
-    // Whoever is typing when recording ends would never see why, so that message stays.
-    const dismiss = () => mic.dismissWarning(interrupted && !review)
+    const dismiss = () => mic.dismissWarning(typingAtInterruption.current)
     // Removing the notice moves the page. Wait until a click that saved the edit is over.
     if (!document.querySelector(':active')) return dismiss()
     // A disabled button gets no mouseup. Neither does a menu or a dragged word.
@@ -467,7 +464,7 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
       </header>
       <SessionBar empty={!hasSessionContent && !mic.interim} session={session} busy={mic.busy} request={leave} />
       <main className="frame">
-        <Recorder mic={mic} audio={audio} onStart={exitPreview} />
+        <Recorder mic={mic} audio={audio} onStart={exitPreview} settings={<AISettings dialog={ai.dialog} />} />
         {[mic.warning, arrival].map(text => text && <div key={text} role="alert" className="notice">{text}</div>)}
         <section className="sheet" data-example={sample || undefined} aria-label="Transcript workspace" lang={mic.language}>
           <QuestionPrompt number={index + 1} total={questions.length}
@@ -527,7 +524,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
             </div>
             {recording && mic.interim && !mic.message
               ? <div className="live" role="status" lang={mic.language}><span>{mic.interim}</span></div>
-              : status && <span key={mic.message} className="removal" role={mic.message ? 'alert' : 'status'} title={status}>{status}</span>}
+              : status ? <span key={mic.message} className="removal" role={mic.message ? 'alert' : 'status'} title={status}>{status}</span>
+              : recording && <div className="live-space" aria-hidden="true" />}
             <span className="tracking-hint">
               {previewing || (!recording && !hasText) ? null
                 : recording ? <>Edit directly. <br />Changes aren’t marked.</>
@@ -558,25 +556,22 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                       : hasText ? 'Track changes' : 'Fix transcript · Add text to enable corrections'}
                     toggle={() => {
                       if (tracking) {
-                        dictated.current = false
                         setReview(false)
                       } else {
                         if (interrupted) mic.stop()
                         beginReview()
+                        ai.enableTracking()
                       }
                     }} />}
               <button ref={assistant} className="icon-btn assistant" aria-label="AI suggestions" aria-haspopup="dialog"
-                aria-expanded={showingSuggestions} disabled={!canTrack}
-                data-tip={showingSuggestions ? 'Close suggestions' : 'AI suggestions · Offline demo'}
-                onClick={() => {
-                  if (!tracking) {
-                    if (interrupted) mic.stop()
-                    beginReview()
-                  }
-                  setSuggestionsOpen(!showingSuggestions)
-                }}>
-                <Sparkles size={17} />
-                {showingSuggestions && items.length > 0 && <span>{items.length}</span>}
+                aria-expanded={ai.showing} aria-busy={ai.loading} disabled={!canTrack}
+                data-tip={ai.hint} data-error={!!ai.error}
+                onClick={() => ai.toggle(() => {
+                  if (interrupted) mic.stop()
+                  beginReview()
+                })}>
+                <Sparkles key={ai.completed} className={ai.completed ? 'sparkle-ready' : undefined} size={17} />
+                {!ai.loading && (ai.error ? <span>!</span> : ai.items.length > 0 && <span>{ai.items.length}</span>)}
               </button>
               <ModeToggle label="Preview" shortcut="P" active={previewing && !recording}
                 icon={<Eye size={18} />} disabled={recording || (!hasPageContent && !previewing)}
@@ -610,13 +605,8 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
         </section>
         <PageFooter />
       </main>
-      {showingSuggestions && <SuggestionPanel items={items}
-        apply={(item, value) => {
-          origin.current ??= performance.now()
-          dispatch(acceptSuggestion(doc, item, value))
-        }}
-        dismiss={item => setDismissed([...dismissed, item.id])}
-        close={() => { setSuggestionsOpen(false); assistant.current?.focus({ preventScroll: true }) }} />}
+      {ai.showing && <SuggestionPanel ai={ai} language={mic.language}
+        close={() => { ai.close(); assistant.current?.focus({ preventScroll: true }) }} />}
     </div>
     <Export date={() => writer.session.createdAt} language={mic.language} pages={questions.map((q, i) => i === index ? { doc, prompt, duration: elapsed }
       : { doc: q.history.doc, prompt: q.prompt, duration: () => q.duration })} />

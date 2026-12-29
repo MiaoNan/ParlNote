@@ -42,10 +42,12 @@ export function overlaps(a: Span, b: Span) {
   return a.start < b.end && b.start < a.end
 }
 
+type VerifiedFix = { raw: Span; range: Span }
+
 // Browser selections and JS strings both use UTF-16 offsets. The selection
 // hint disambiguates edits to repeated words, e.g. deleting the first "oui".
 // Typed text ends at the caret, so it starts its own length before it.
-export function fix(doc: DocumentText, text: string, caret = text.length): DocumentText {
+export function fix(doc: DocumentText, text: string, caret = text.length, verified?: VerifiedFix): DocumentText {
   const old = doc.text
   if (text === old) return doc
   const { start, end, delta } = changedRange(old, text, caret)
@@ -57,8 +59,17 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
       edits.push(edit)
       offset += edit.text.length - (edit.end - edit.start)
     } else if (edit.start >= end) edits.push({ ...edit, start: edit.start + delta, end: edit.end + delta })
-    // A changed baseline invalidates only intersecting teaching marks.
-    else removed.push(edit)
+    else if (verified) {
+      // The suggestion targets unchanged words inside a sentence-level mark.
+      // Make the same splice on both sides so only the teacher's changes remain.
+      const { raw, range } = verified
+      const at = range.start - edit.start - offset
+      const until = at + range.end - range.start
+      if (raw.start < edit.start || raw.end > edit.end || at < 0 || until > edit.text.length
+        || edit.text.slice(at, until) !== old.slice(raw.start, raw.end)) return doc
+      const replacement = text.slice(raw.start, raw.end + delta)
+      edits.push({ ...edit, end: edit.end + delta, text: edit.text.slice(0, at) + replacement + edit.text.slice(until) })
+    } else removed.push(edit)
   }
   // A phrase is often selected together with the space beside it.
   const cut = old.slice(start, end)
@@ -74,7 +85,8 @@ export function fix(doc: DocumentText, text: string, caret = text.length): Docum
       end: item.end > end ? item.end + delta : Math.min(item.end, start),
     }
   })
-  return moveAlternatives(doc, { text, edits, speech, removed }, caret + offset, true)
+  const shift = verified ? verified.range.start - verified.raw.start : offset
+  return moveAlternatives(doc, { text, edits, speech, removed }, caret + shift, true)
 }
 
 function applyEdits(text: string, edits: Edit[], intent: Intent) {
@@ -300,7 +312,8 @@ export type History = Revision & { past: Revision[]; future: Revision[]; dismiss
 export type Action =
   | { type: 'prompt'; text: string }
   | { type: 'speech'; result: Final }
-  | { type: 'fix'; text: string; caret?: number }
+  | { type: 'fix'; text: string; caret?: number; verified?: VerifiedFix }
+  | { type: 'correct'; range: Span; text: string; caret: number }
   | { type: 'teach'; text: string; caret: number }
   | { type: 'reformulate'; range: Span; text: string }
   | { type: 'example'; sample?: typeof examples[number] }
@@ -338,7 +351,8 @@ export function transcript(state: History, action: Action): History {
     return { ...state, prompt: action.text, past: [...past.slice(-99), before], future: [] }
   }
   const sample = action.type === 'example' ? action.sample ?? examples[0] : undefined
-  const next = action.type === 'fix' ? fix(doc, action.text, action.caret)
+  const next = action.type === 'fix' ? fix(doc, action.text, action.caret, action.verified)
+    : action.type === 'correct' ? annotate(doc, action.range, 'Correct', action.text, action.caret)
     : action.type === 'teach' ? teach(doc, action.text, action.caret)
     : action.type === 'reformulate' ? annotate(doc, action.range, 'Reformulate', action.text)
     // Clearing the example is a request, so its feedback doesn't count as removed.
