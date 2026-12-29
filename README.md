@@ -1,7 +1,5 @@
 # ParlNote
 
-**English** · [简体中文](README.zh-CN.md) · [Français](README.fr.md)
-
 ParlNote is a web application for teaching spoken French, English, Mandarin, Japanese and Korean. It transcribes learners’ responses in real time and lets teachers mark corrections and suggest alternative phrasing directly in the transcript. Teachers can export the annotated transcript as a PDF so learners can review each answer alongside the feedback.
 
 ![ParlNote showing grammar corrections in a French transcript and a suggested reformulation below the original sentence](image.png)
@@ -30,7 +28,7 @@ Open the local URL shown by Vite. On subsequent runs, only the second command is
 ## Using ParlNote in a lesson
 
 1. **Add a question and capture an answer.** Optionally type or paste a prompt in the collapsible **Question** box above the transcript. Choose the language to transcribe, such as **French (France)**, and start recording (`R`), or type the answer directly. New phrases appear at the end of the transcript, and off-language fragments are filtered out automatically. You can edit earlier text while listening.
-2. **Track corrections.** Pause recording (`R`) after dictation to turn **Track changes** on automatically, or toggle **Track changes** (`T`) manually after typing. Edit the wording directly—red strikethroughs are protected, and deleting selected words before typing records a correction. Turn **Track changes** off to fix transcription errors without marking learner mistakes (changing an annotated passage clears its annotations, and **Undo** restores them). Resume recording at any time.
+2. **Review, then correct.** Manually pausing or stopping recording (`R`) leaves **Track changes** off. Fix speech recognition errors directly, then enable **Track changes** (`T`) to mark learner corrections. Red deletions are protected. Delete a selection before typing to record a correction. Direct edits to annotated words can remove their annotations. **Undo** restores them. You can resume recording at any time. If recording ends unexpectedly, tracking turns on for a nonempty transcript unless you are typing in it. Leaving during recording opens that answer in tracking mode when you return. Other page changes preserve your editing mode. None of these actions requests AI analysis.
 3. **Suggest a reformulation.** With **Track changes** on, select text (such as *beaucoup aimé*) and start typing (*adoré*). The window shows your selection and proposed wording. Press `Enter` or **Done** to save, or `Esc` to cancel. Selecting text that overlaps an existing green highlight edits it in place and expands the highlight if the new selection is wider. Click a green suggestion to revise it, or clear it to remove it. Up and down arrows move between lines of the transcript.
 4. **Preview feedback.** Toggle **Preview** (`P`) to view a read-only version of the revised text, and toggle **Show markup** (`M`) to switch between the clean final text and the marked-up corrections and reformulations. Turn **Preview** off to resume editing. A live word count appears at the bottom of the sheet.
 5. **Move between questions.** Use **Previous page** / **Next page** (`←` / `→`) to navigate existing questions, and **New page** (`N`) in the recording toolbar to add a blank question at the end. Each question keeps its own prompt, transcript, feedback, and undo history.
@@ -62,8 +60,22 @@ This needs current Chrome on macOS 15 or later, or on Windows 11. On a Mac, firs
 
 ParlNote uses the browser’s Web Speech API and does not store audio. It never shows or stores the picture that Chrome shares along with a meeting’s sound. Typed input works without speech recognition.
 
-- **On-device only** is the default. The first recording automatically installs the selected language pack if needed and available. Wait until the recording button shows the pause sign before speaking.
-- **Browser service** is optional. If you select it, the browser may send audio to its speech provider for processing. This includes the audio of a shared meeting.
+- **Online transcription** is the default. The browser may send audio, including shared meeting audio, to its speech provider.
+- **Offline transcription** runs on your device. The first recording automatically downloads the selected language model if needed and available. Wait for the pause icon before speaking.
+
+## Optional Gemini suggestions
+
+Open **AI settings** (sliders beside transcription), enter your own key from [Google AI Studio](https://aistudio.google.com/apikey) and select **Test connection** to send a short test without lesson content. Set the learner’s CEFR level and the explanation language if needed. **Auto** uses the target language for explanations. Corrections follow the selected speech locale.
+
+- **Off** (default) keeps lesson text out of Gemini.
+- **Manual** analyzes the current question when you click **AI suggestions** (sparkles). This also enables tracking.
+- **Automatic** also analyzes in the background when you explicitly turn on **Track changes**. Click the sparkles to open the suggestions panel in either mode. Recording, editing, previewing, exporting and restoring a lesson never start analysis.
+
+Results, including empty lists, are cached per question in IndexedDB. Changing the source, prompt, locale, level or explanation language can require fresh analysis. The sparkles reopen cached results. **Regenerate** requests a new set, including previously dismissed items. Only accepted changes appear in the PDF. Verify each **possible recognition error** before updating the source. A **correction** adds tracked markup and a **reformulation** adds an optional alternative below the text. Text alone cannot prove how a word was pronounced or distinguish many silent endings.
+
+Analysis sends the current prompt, source transcript and relevant language settings to Google. Gemini receives no audio or other questions. Speech recognition has separate privacy settings. Avoid sensitive information. Google’s data handling and free quotas depend on your service and tier. [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) may be rate limited or incur charges on a billed project. ParlNote does not switch models on failure.
+
+Preferences and pending suggestions survive a reload. The key is sent in the Gemini request header. By default it stays in page memory and is cleared on reload. **Remember API key on this device** stores an encrypted copy in IndexedDB separately from lessons. The browser also holds the decryption key. Anyone using the profile or scripts running on the same origin can access the credential. Use only on a private device. Uncheck to remove the saved copy and keep using the current key in this tab. Editing the key also turns off saving. **Clear API key** removes the saved copy, clears this tab’s key and cancels pending requests. Clearing session history leaves settings intact.
 
 ## Local sessions and recovery
 
@@ -71,7 +83,7 @@ Select the session title to rename it. **New Session** saves the current lesson 
 
 ParlNote saves changes to IndexedDB about 700 ms after typing stops and periodically during continuous edits. It also requests a save on page changes, preview, export, session changes and when the tab is hidden. Wait for **Saved** before closing. A sudden shutdown can lose recent changes. Reopening the same site restores the active question, all answers, annotations, timers and display modes. The microphone stays off and nothing is shared. Undo and redo start fresh when reopening a session. Recognition preferences are remembered separately.
 
-Sessions stay in the current browser profile and site origin (scheme, host and port). ParlNote does not upload session content or encrypt the local database. Clearing site data, private browsing or storage limits can remove or prevent saves. Keep a PDF of important work. PDF files cannot be reimported as editable sessions.
+Sessions stay in the current browser profile and site origin (scheme, host and port). The local database is unencrypted. Optional Gemini analysis shares the current question and transcript as described above. Clearing site data, private browsing or storage limits can remove or prevent saves. Keep a PDF of important work. PDF files cannot be reimported as editable sessions.
 
 If local storage is unavailable, you can work in this tab and use **Retry** after restoring access or freeing space. If another tab changes the same session, save a PDF of your edits before choosing **Reload latest**. Reloading discards this tab’s unsaved edits. Sessions cannot be merged automatically.
 

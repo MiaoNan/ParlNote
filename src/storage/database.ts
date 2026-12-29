@@ -1,9 +1,15 @@
+import type { Preferences as AIPreferences } from '../ai/config'
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { PracticeSession, Preferences } from '../session/model'
 
+type SavedCredential = { wrappingKey: CryptoKey; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer }
+
 export interface Schema extends DBSchema {
   sessions: { key: string; value: PracticeSession; indexes: { updatedAt: string } }
-  settings: { key: 'active' | 'preferences'; value: string | Preferences }
+  settings: {
+    key: 'active' | 'preferences' | 'ai' | 'geminiCredential'
+    value: string | Preferences | AIPreferences | SavedCredential
+  }
 }
 
 let connection: Promise<IDBPDatabase<Schema>> | undefined

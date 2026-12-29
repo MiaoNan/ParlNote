@@ -1,3 +1,4 @@
+import { configure, mockGemini } from './gemini'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
@@ -144,6 +145,7 @@ async function fakeSpeech(page: Page) {
     Object.assign(window, { SpeechRecognition: FakeRecognition })
   })
   await page.goto('/')
+  await page.getByLabel('Recognition mode').selectOption('local')
   await page.getByRole('button', { name: 'Start recording' }).click()
   await expect(recorder(page)).toHaveAccessibleName('Pause')
 }
@@ -196,6 +198,7 @@ async function fakeSetup(page: Page) {
     })
   })
   await page.goto('/')
+  await page.getByLabel('Recognition mode').selectOption('local')
 }
 
 const record = (page: Page) => page.locator('.recording .primary')
@@ -233,7 +236,7 @@ test('one live field keeps selection, scroll, undo and baseline across pause and
   await input.press('Control+Shift+z')
   await expect(input).toHaveValue(content)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(page.locator('.review')).toHaveText(content)
+  await expect(page.locator('textarea.manuscript')).toHaveValue(content)
   await page.getByRole('button', { name: 'Resume' }).click()
   await expect(page.locator('.review')).toHaveCount(0)
   await input.fill(content + '\nOui.')
@@ -242,10 +245,10 @@ test('one live field keeps selection, scroll, undo and baseline across pause and
   await expect(input).toHaveValue(content + '\n\nOui. Non.')
   await page.screenshot({ path: info.outputPath('dictation.png') })
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect.poll(() => page.locator('.review').textContent()).toBe(content + '\nOui. Non.')
+  await expect(input).toHaveValue(content + "\n\nOui. Non.")
   await expect(page.locator('del,ins')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Transcript' })).toBeEditable()
-  await expect(tracking(page)).toBeChecked()
+  await expect(tracking(page)).not.toBeChecked()
 })
 
 test('a dictated phrase deleted by the teacher does not come back with the next one', async ({ page }) => {
@@ -295,6 +298,7 @@ test('an early phrase stays editable while speech arrives in 1,000 sentences', a
   await page.keyboard.press('Control+Shift+z')
   await expect(input).toHaveValue(fixed)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await tracking(page).check()
   const review = page.locator('.review')
   await expect(review).toHaveText(fixed)
   await correct(review, 'à le', 'au')
@@ -315,7 +319,7 @@ test('pausing and resuming a long transcript stays in place, and offers its end 
   await expect(input).toHaveValue('Bonjour.')
   await expect(jump).toHaveCount(0)
   await page.evaluate(() => window.fake.emit(['Encore une phrase. '.repeat(200)]))
-  const surface = page.locator('.review-surface')
+  const surface = input
   const left = (field: Locator) => field.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
   expect(await left(input)).toBeLessThan(1)
   await pause.click()
@@ -565,7 +569,7 @@ test('the words being recognized stay on screen until Pause has turned them into
     window.fake.onend()
   })
   await expect(page.locator('.live')).toHaveCount(0)
-  await expect(page.locator('.review')).toHaveText('Bonjour. Je vais bien.')
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Bonjour. Je vais bien.')
 })
 
 test('undoing Clear example brings back its marks', async ({ page }) => {
@@ -612,7 +616,7 @@ test('a click on Undo or a switch keeps the word that is being composed, and the
   await expect(input).toHaveValue('Bonjour. Oui Merci.')
 
   await recorder(page).click()
-  await tracking(page).click()
+  await expect(tracking(page)).not.toBeChecked()
   await input.press(await navigationKey(page, 'End'))
   await compose(' bi')
   await tracking(page).click()
@@ -674,12 +678,14 @@ test('saving a reformulation leaves the text where it is', async ({ page }) => {
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.emit([Array.from({ length: 80 }, (_, i) => `Phrase ${i + 1}, très courte.`).join(' ')]))
   await recorder(page).click()
+  await tracking(page).check()
   await reformulate(page.locator('.review'), 'Phrase 5', 'Numéro')
   await recorder(page).click()
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   // The caret follows the new phrase to the end.
   await page.evaluate(() => window.fake.emit(['Encore une.']))
   await recorder(page).click()
+  await tracking(page).check()
   const surface = page.locator('.review-surface')
   await surface.evaluate(el => { el.scrollTop = 0 })
   await page.locator('.alternative').click()
@@ -721,6 +727,7 @@ test('select a phrase across speech results and correct only the selection', asy
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.emit(['Hier, je suis allé à', 'le marché.', 'Ensuite, je suis rentré.']))
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await tracking(page).check()
   const review = page.locator('.review')
   await expect(review).toHaveText('Hier, je suis allé à le marché. Ensuite, je suis rentré.')
   await drag(review, 'à le')
@@ -831,14 +838,17 @@ test('one recording button at a time in every phase', async ({ page }) => {
     Object.assign(window, { SpeechRecognition: Manual })
   })
   await page.goto('/')
+  await page.getByLabel('Recognition mode').selectOption('local')
   const button = recorder(page)
   await page.getByRole('textbox', { name: 'Transcript' }).fill('Bonjour.')
   await expect(button).toHaveAccessibleName('Start recording')
   await button.click()
   await expect(button).toHaveAccessibleName('Installing…')
+  await expect(page.locator('.basic-hint')).toHaveText('Downloading speech model…')
   await expect(button).toBeDisabled()
   await page.evaluate(() => window.proceed(true))
   await expect(button).toHaveAccessibleName('Starting… Click to cancel')
+  await expect(page.locator('.basic-hint')).toBeEmpty()
   await expect(button).toBeEnabled()
   await button.click()
   await expect(button).toHaveAccessibleName('Pausing…')
@@ -847,7 +857,7 @@ test('one recording button at a time in every phase', async ({ page }) => {
   await expect(button).toHaveAccessibleName('Pausing…')
   await page.evaluate(() => window.fake.onend())
   await expect(button).toHaveAccessibleName('Start recording')
-  await expect(tracking(page)).toBeChecked()
+  await expect(tracking(page)).not.toBeChecked()
   await button.click()
   await page.evaluate(() => window.fake.onend())
   await expect(button).toHaveAccessibleName('Start recording')
@@ -870,7 +880,7 @@ test('one recording button at a time in every phase', async ({ page }) => {
   await expect(button).toHaveAccessibleName('Pausing…')
   await page.evaluate(() => window.fake.onend())
   await expect(button).toHaveAccessibleName('Resume')
-  await expect(tracking(page)).toBeChecked()
+  await expect(tracking(page)).not.toBeChecked()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -882,7 +892,7 @@ test('a double click on the recording button counts once', async ({ page }) => {
   })
   await recorder(page).dblclick()
   await expect(recorder(page)).toHaveAccessibleName('Resume')
-  await expect(tracking(page)).toBeChecked()
+  await expect(tracking(page)).not.toBeChecked()
   await recorder(page).dblclick()
   await expect(recorder(page)).toHaveAccessibleName('Starting… Click to cancel')
   await page.evaluate(() => window.fake.onstart())
@@ -909,6 +919,7 @@ test('canceling during the capability check keeps the microphone off', async ({ 
     Object.assign(window, { SpeechRecognition: Slow })
   })
   await page.goto('/')
+  await page.getByLabel('Recognition mode').selectOption('local')
   await recorder(page).click()
   await expect(recorder(page)).toHaveAccessibleName('Starting… Click to cancel')
   await recorder(page).click()
@@ -922,7 +933,7 @@ test('a recorded question offers Resume after navigation and new speech settings
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.emit(['Bonjour.']))
   await recorder(page).click()
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Bonjour.')
   await expect(recorder(page)).toHaveAccessibleName('Resume')
   await page.getByLabel('Recognition language').selectOption('fr-CA')
   await expect(recorder(page)).toHaveAccessibleName('Resume')
@@ -1017,7 +1028,7 @@ test('export while recording waits for the last words and prints them once', asy
     window.fake.emit(['Bonjour.', 'Au revoir.'])
     window.fake.onend()
   })
-  await expect(page.locator('.review')).toHaveText('Bonjour. Au revoir.')
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Bonjour. Au revoir.')
   await expect(recorder(page)).toHaveAccessibleName('Resume')
   await expect.poll(() => handouts(page)).toHaveLength(1)
   const [printed] = await handouts(page)
@@ -1060,7 +1071,7 @@ test('an accent being composed survives an interruption and never holds back the
     window.fake.emit(['Au revoir.'])
     window.fake.onend()
   })
-  await expect(page.locator('.review')).toHaveText('Ô Bonjour. Au revoir.')
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Ô Bonjour. Au revoir.')
   await expect.poll(() => handouts(page)).toEqual([expect.stringContaining('Au revoir.')])
 })
 
@@ -1078,7 +1089,7 @@ test('export gives up on a recognizer that never ends', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('did not finish in time')
   await expect.poll(() => handouts(page)).toEqual([expect.stringContaining('Bonjour.')])
   await page.evaluate(() => window.fake.emit(['Bonjour.', 'Au revoir.']))
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Bonjour.')
   await expect(page.getByLabel('Recording time')).toHaveText('00:03')
 })
 
@@ -1146,6 +1157,7 @@ test('a long document prints rows outside the viewport', async ({ page }, info) 
   const rows = Array.from({ length: 60 }, (_, i) => `Voici la phrase numéro ${i + 1}.`)
   await page.evaluate(rows => window.fake.emit(rows), rows)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await tracking(page).check()
   await expect(page.locator('.review')).toContainText('numéro 60.')
   await page.locator('.review-surface').evaluate(el => { el.scrollTop = el.scrollHeight / 2 })
   await page.pdf({ path: info.outputPath('long.pdf'), preferCSSPageSize: true })
@@ -1244,16 +1256,18 @@ test('a missing local API cannot start a remote service', async ({ page }) => {
     Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: BrowserOnly })
   })
   await page.goto('/')
+  await expect(page.getByLabel('Recognition mode')).toHaveValue('browser')
+  await page.getByLabel('Recognition mode').selectOption('local')
   await page.getByRole('button', { name: 'Start recording' }).click()
   await expect(page.getByRole('alert')).toContainText('On-device recognition is unavailable')
   await expect(page.getByLabel('Recognition mode')).toHaveValue('local')
   await page.getByLabel('Recognition mode').selectOption('browser')
-  await expect(page.getByRole('note')).toContainText('Audio may be sent')
+  await expect(page.locator('.basic-hint')).toBeEmpty()
   await page.getByRole('button', { name: 'Start recording' }).click()
   await expect(recorder(page)).toHaveAccessibleName('Pause')
 })
 
-test('a local short-phrase pack requires explicit setup before listening', async ({ page }) => {
+test('a local short-phrase pack installs automatically before listening', async ({ page }) => {
   await page.addInitScript(() => {
     class LocalOnly {
       static ready = false
@@ -1276,19 +1290,20 @@ test('a local short-phrase pack requires explicit setup before listening', async
     Object.assign(window, { SpeechRecognition: LocalOnly })
   })
   await page.goto('/')
+  await page.getByLabel('Recognition mode').selectOption('local')
   const field = page.getByRole('textbox', { name: 'Transcript' })
   const top = (await field.boundingBox())!.y
   await page.getByRole('button', { name: 'Start recording' }).click()
   await expect(page.getByLabel('Recognition mode')).toHaveValue('local')
   await expect(recorder(page)).toHaveAccessibleName('Pause')
-  await expect(page.locator('.basic-hint')).toContainText('Basic on-device')
+  await expect(page.locator('.basic-hint')).toBeEmpty()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect((await field.boundingBox())!.y).toBe(top)
   await field.fill('Bonjour.')
   expect((await field.boundingBox())!.y).toBe(top)
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileTop = (await field.boundingBox())!.y
-  await expect(page.locator('.basic-hint')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByLabel('Recognition mode')).toBeInViewport({ ratio: 1 })
   await field.fill('')
   expect((await field.boundingBox())!.y).toBe(mobileTop)
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
@@ -1926,6 +1941,7 @@ test('a fix that removes feedback says so once until undo or review', async ({ p
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.emit(['Je vais à le cinéma à Lille.']))
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await tracking(page).check()
   await correct(page.locator('.review'), 'à le', 'au')
   await expect(page.locator('ins')).toHaveText('au')
   await page.getByRole('button', { name: /^(Start recording|Resume)$/ }).click()
@@ -1971,6 +1987,7 @@ test('a fix that removes feedback says so once until undo or review', async ({ p
   await page.evaluate(() => window.fake.emit([], 'Et puis'))
   await expect(live).toHaveText('Et puis')
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await tracking(page).check()
   await expect(page.locator('.review')).toHaveText('Je vais à le cinéma à L.')
   await expect(removal).toHaveCount(0)
   await tracking(page).uncheck()
@@ -2095,6 +2112,8 @@ test('preview, edit and navigate keep separate documents and undo histories', as
 
 test('navigation waits for the last speech result and keeps it on its question', async ({ page }) => {
   await fakeSpeech(page)
+  const mock = await mockGemini(page)
+  await configure(page, 'Automatic')
   await page.evaluate(() => {
     window.fake.emit(['Bonjour.'])
     Object.assign(window.fake, { stop() {
@@ -2109,6 +2128,16 @@ test('navigation waits for the last speech result and keeps it on its question',
   await expect(page.getByRole('textbox', { name: 'Transcript' })).toHaveValue('')
   await page.getByRole('button', { name: 'Previous page' }).click()
   await expect(page.locator('.review')).toHaveText('Bonjour. Au revoir.')
+  await expect(tracking(page)).toBeChecked()
+  await tracking(page).uncheck()
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await page.getByRole('button', { name: 'Previous page' }).click()
+  await expect(tracking(page)).not.toBeChecked()
+  await recorder(page).click()
+  await page.evaluate(() => window.fake.onend())
+  await expect(tracking(page)).toBeChecked()
+  await expect(page.getByRole('dialog', { name: 'AI suggestions' })).toBeHidden()
+  expect(mock.calls).toHaveLength(0)
 })
 
 test('a failed run ends before another starts and keeps its late final once', async ({ page }) => {
@@ -2139,7 +2168,7 @@ test('a failed run ends before another starts and keeps its late final once', as
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(tracking(page)).toBeChecked()
+  await expect(tracking(page)).not.toBeChecked()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -2184,21 +2213,21 @@ test('Pause keeps a late final and warns only when the end never comes', async (
     window.fake.emit(['Bonjour.'])
   })
   const pause = page.getByRole('button', { name: 'Pause', exact: true })
-  const review = page.locator('.review')
+  const review = page.locator('textarea.manuscript')
   await pause.click()
   await page.clock.runFor(3000)
   await page.evaluate(() => {
     window.fake.emit(['Bonjour.', 'Au revoir.'])
     window.fake.onend()
   })
-  await expect(review).toHaveText('Bonjour. Au revoir.')
+  await expect(review).toHaveValue('Bonjour. Au revoir.')
   await expect(page.getByRole('alert')).toHaveCount(0)
   await record(page).click()
   await pause.click()
   await page.clock.runFor(4000)
   await expect(page.getByRole('alert')).toHaveText(`Recognition did not finish in time. ${incomplete} Check the end of the transcript.`)
   await page.evaluate(() => window.fake.emit(['Trop tard.']))
-  await expect(review).toHaveText('Bonjour. Au revoir.')
+  await expect(review).toHaveValue('Bonjour. Au revoir.')
   await record(page).click()
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -2241,7 +2270,7 @@ test('the preview keeps the warning about a cut-off phrase until the text is edi
   await expect(alert).toContainText(incomplete)
   await previewing(page).uncheck()
   await expect(alert).toContainText(incomplete)
-  await page.locator('.review').press(await navigationKey(page, 'End'))
+  await page.locator('textarea.manuscript').press(await navigationKey(page, 'End'))
   await page.keyboard.type(' Au revoir.')
   await expect(alert).toHaveCount(0)
   await previewing(page).check()
@@ -2259,6 +2288,7 @@ test('a click that saves the reformulation still works while the warning goes aw
   const alert = page.getByRole('alert')
   const alternative = page.locator('.notes .rewritten')
   const press = async (target: Locator) => {
+    await tracking(page).check()
     await page.locator('.review').evaluate((el: HTMLElement) => {
       el.focus()
       getSelection()!.setBaseAndExtent(el.firstChild!, 11, el.firstChild!, 17)
@@ -2417,7 +2447,7 @@ test('backspacing a middle rewrite away keeps its correction and both adjacent s
   await expect(review.locator('ins')).toHaveText('au')
 })
 
-test('a recording is paused before its preview, and leaving that restores teaching controls', async ({ page }) => {
+test('a recording is paused before its preview, and leaving that returns to direct editing', async ({ page }) => {
   await fakeSpeech(page)
   await page.evaluate(() => window.fake.emit(['Je parle français.']))
   const review = page.locator('.review')
@@ -2429,9 +2459,9 @@ test('a recording is paused before its preview, and leaving that restores teachi
   await expect(recorder(page)).toHaveAccessibleName('Resume')
   await page.evaluate(() => window.fake.emit(['Je parle français.', 'Suite.']))
   await previewing(page).uncheck()
-  await expect(review).toBeEditable()
-  await expect(review).toHaveText('Je parle français.')
-  await expect(tracking(page)).toBeChecked()
+  await expect(page.locator('textarea.manuscript')).toBeEditable()
+  await expect(page.locator('textarea.manuscript')).toHaveValue('Je parle français.')
+  await expect(tracking(page)).not.toBeChecked()
 })
 
 const film = "J'ai beaucoup aimé le film."
@@ -2446,7 +2476,7 @@ test('leaving the preview returns to the text field after a recording without wo
   await expect(page.locator('textarea.manuscript')).toBeEditable()
 })
 
-test('leaving the preview opens the review after an interrupted dictation, whatever happened since', async ({ page }) => {
+test('preview and navigation preserve the chosen mode after interrupted dictation', async ({ page }) => {
   await fakeSpeech(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const review = page.locator('.review')
@@ -2600,7 +2630,7 @@ test('pasted text, a dead key and the accent menu keep their accents', async ({ 
   await expect(box).toHaveValue('ê')
 })
 
-test('Done, clicking away and Tab save the window, and Escape discards it', async ({ page }) => {
+test('Done, clicking away and Tab save the window, and Escape or Cancel discards it', async ({ page }) => {
   const review = await reviewed(page)
   const { dialog, box } = windowOf(page)
   const alternative = page.locator('.notes .rewritten')
@@ -2616,10 +2646,15 @@ test('Done, clicking away and Tab save the window, and Escape discards it', asyn
   await attempt('adoré', () => dialog.getByRole('button', { name: 'Done' }).click())
   await expect(alternative).toHaveText("adoré")
   await expect(review).toBeFocused()
+  await attempt(' ce film', () => dialog.getByRole('button', { name: 'Cancel' }).click())
+  await expect(alternative).toHaveText('adoré')
+  await expect(review).toBeFocused()
   await attempt(' vu', () => page.getByRole('heading', { name: 'Transcript' }).click())
   await expect(alternative).toHaveText("adoré vu")
   await expect(review).not.toBeFocused()
   await attempt(' revu', async () => {
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(dialog.getByRole('button', { name: 'Done' })).toBeFocused()
     await page.keyboard.press('Tab')
@@ -2812,6 +2847,7 @@ test('leaving the review with the window open keeps what was typed', async ({ pa
   const decide = await slowSpeech(page)
   await page.addInitScript(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')) })
   const review = await reviewed(page)
+  await page.getByLabel('Recognition mode').selectOption('local')
   const { dialog, box } = windowOf(page)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const alternative = page.locator('.notes .rewritten')
@@ -2869,18 +2905,20 @@ test('leaving the review with the window open keeps what was typed', async ({ pa
   await decide(true)
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await button('Pause').click()
+  await tracking(page).check()
   await expect(alternative).toHaveText("repris")
 })
 
 test('recording that starts late leaves the focus on Pause', async ({ page }) => {
   const decide = await slowSpeech(page)
   await reviewed(page)
+  await page.getByLabel('Recognition mode').selectOption('local')
   await page.getByRole('button', { name: 'Start recording' }).press('Enter')
   await decide(true)
   await expect(recorder(page)).toHaveAccessibleName('Pause')
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.review')).toBeVisible()
+  await expect(page.locator('textarea.manuscript')).toBeVisible()
 })
 
 test('the window stays beside its sentence and inside a small screen', async ({ page }, info) => {
@@ -3066,7 +3104,7 @@ test('the handout prints spoken and typed words together, without times', async 
   await page.keyboard.type(' Et toi ?')
   await expect(field).toHaveValue('Bonjour. Je crois. Donc Je parle français. Et toi ?')
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(page.locator('.review')).toBeVisible()
+  await expect(page.locator('textarea.manuscript')).toBeVisible()
   const [sheet] = await savedPdf(page, info.outputPath('times.pdf'))
   const answer = 'Bonjour. Je crois. Donc Je parle français. Et toi ?'
   expect(sheet.text).toContain(`Annotated transcript ${answer} Final version ${answer}`)
@@ -3367,6 +3405,8 @@ for (const [name, place] of [['New page', 'Question 2'], ['New Session', 'Questi
 
 test('switching sessions collects the last final and restores duration without restarting speech', async ({ page }) => {
   await fakeSpeech(page)
+  const mock = await mockGemini(page)
+  await configure(page, 'Automatic')
   await page.evaluate(() => {
     window.fake.emit(['Ça va.'], 'interim')
     Object.assign(window.fake, { stop() {
@@ -3384,6 +3424,7 @@ test('switching sessions collects the last final and restores duration without r
   await page.getByText('History', { exact: true }).click()
   await page.getByText('Open', { exact: true }).click()
   await expect(page.locator('.review')).toHaveText('Ça va. Très bien.')
+  expect(mock.calls).toHaveLength(0)
   await page.reload()
   await expect(page.locator('.review')).toHaveText('Ça va. Très bien.')
   await expect(page.getByLabel('Recording time')).toHaveText('00:01')
@@ -3612,4 +3653,53 @@ test('a note stays under its phrase while an accent adds a line to the text', as
     expect(during.gap, `after ${place}`).toBe(before.gap)
     await keys.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
   }
+})
+
+test('only explicit tracking after dictation analyzes a new source, including with T', async ({ page }) => {
+  const mock = await mockGemini(page)
+  await fakeSpeech(page)
+  await configure(page, 'Automatic')
+  await page.evaluate(() => window.fake.emit(['Bonjour.'], 'demain'))
+  await recorder(page).click()
+  await expect(tracking(page)).not.toBeChecked()
+  await recorder(page).click()
+  await page.evaluate(() => window.fake.emit(['Encore.']))
+  await recorder(page).click()
+  await expect(tracking(page)).not.toBeChecked()
+  const input = page.locator('textarea.manuscript')
+  await expect(input).toHaveValue('Bonjour. Encore.')
+  await input.fill('Bonjour encore.')
+  await input.press('Escape')
+  expect(mock.calls).toHaveLength(0)
+  await page.keyboard.press('t')
+  await expect(tracking(page)).toBeChecked()
+  const panel = page.getByRole('dialog', { name: 'AI suggestions' })
+  const sparkles = page.getByRole('button', { name: 'AI suggestions' })
+  await expect(sparkles).toHaveAttribute('data-tip', 'No pending suggestions')
+  await expect(panel).toBeHidden()
+  await expect(page.locator('.review ins, .review del')).toHaveCount(0)
+  expect(mock.calls).toHaveLength(1)
+  await page.keyboard.press('t')
+  await expect(tracking(page)).not.toBeChecked()
+  await tracking(page).check()
+  await expect(panel).toBeHidden()
+  await previewing(page).check()
+  await previewing(page).uncheck()
+  await tracking(page).uncheck()
+  await input.fill('Bonjour encore !')
+  expect(mock.calls).toHaveLength(1)
+  await tracking(page).check()
+  await expect(sparkles).toHaveAttribute('data-tip', 'No pending suggestions')
+  await expect(panel).toBeHidden()
+  await sparkles.click()
+  await expect(panel).toContainText('No pending')
+  expect(mock.calls).toHaveLength(2)
+  await panel.getByText('Regenerate').click()
+  await expect.poll(() => mock.calls.length).toBe(3)
+  await expect(panel).toContainText('No pending')
+  await page.getByRole('button', { name: 'New page' }).click()
+  await page.getByRole('button', { name: 'Previous page' }).click()
+  await expect(tracking(page)).toBeChecked()
+  await expect(panel).toBeHidden()
+  expect(mock.calls).toHaveLength(3)
 })

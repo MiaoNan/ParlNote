@@ -33,15 +33,15 @@ function shared(source: Shared, contents: Contents) {
     + (source !== 'system' && contents === 'unknown' ? ' Chrome did not confirm which sound. Other apps may be included.' : '')
 }
 
-export function Sharing({ source, capture, ended, recording, sound, stop }: {
-  source: Shared; capture: Capture | null; ended: boolean; recording: boolean; sound: Sound; stop(e: MouseEvent): void
+export function Sharing({ source, capture, showHint, ended, recording, sound, stop }: {
+  source: Shared; capture: Capture | null; showHint: boolean; ended: boolean; recording: boolean; sound: Sound; stop(e: MouseEvent): void
 }) {
-  const before = steps[source] + ' Make sure everyone in the meeting has agreed to transcription.'
+  if (!capture && !showHint && !ended && !recording) return null
   // The text shown before sharing keeps its room, so the transcript doesn't move when recording starts.
-  return <div className="notice sharing" data-room={before}>
+  return <div className="notice sharing" data-room={recording || capture ? steps[source] : undefined}>
     <div>
       <span role="status">{ended && !capture && 'Audio sharing ended. '}</span>
-      {!capture ? before : <>
+      {!capture ? showHint && steps[source] : <>
         {recording ? shared(source, capture.contents) + (sound && ` ${sound}.`)
           : 'Audio is still shared, but nothing is transcribed.'}{' '}
         <button className="link" onClick={stop}>Stop sharing</button>

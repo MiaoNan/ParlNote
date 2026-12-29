@@ -196,7 +196,7 @@ test('a shared meeting is transcribed, paused, resumed and carried to the next q
   await expect(notice(page)).toHaveCount(0)
   await page.evaluate(() => window.meeting.volume(.3))
   await source(page).selectOption('meeting')
-  await expect(notice(page)).toContainText('Make sure everyone in the meeting has agreed to transcription.')
+  await expect(notice(page)).toHaveText('When Chrome asks, choose the meeting window and turn on its audio.')
   expect((await seen(page)).asked).toBe(0)
   const top = (await text(page).boundingBox())!.y
   await recorder(page).click()
@@ -210,7 +210,7 @@ test('a shared meeting is transcribed, paused, resumed and carried to the next q
 
   // Pause keeps the window, so that Resume doesn't ask for it again. Nothing is heard meanwhile.
   await recorder(page).click()
-  await expect(page.locator('.review')).toHaveText('Je vais à Paris. Demain')
+  await expect(text(page)).toHaveValue('Je vais à Paris. Demain')
   await expect(notice(page)).toHaveText('Audio is still shared, but nothing is transcribed. Stop sharing')
   const paused = await seen(page)
   expect(paused).toMatchObject({ asked: 1, enabled: false, tracks: ['live,live'], contexts: 'closed', timers: 0 })
@@ -227,8 +227,8 @@ test('a shared meeting is transcribed, paused, resumed and carried to the next q
   expect((await seen(page)).starts).toEqual(Array(3).fill(paused.ids[0]))
 
   await button(page, 'Stop sharing').click()
-  await expect(page.locator('.review')).toHaveText('Et toi ?')
-  await expect(notice(page)).toContainText('When Chrome asks, choose the meeting window')
+  await expect(text(page)).toHaveValue('Et toi ?')
+  await expect(notice(page)).toHaveCount(0)
   await expect(recorder(page)).toBeFocused()
   expect(await seen(page)).toMatchObject({ asked: 1, tracks: ['ended,ended'], contexts: 'closed,closed,closed', timers: 0 })
   await button(page, 'Previous page').click()
@@ -325,6 +325,7 @@ test('a window that closes while recognition never ends keeps the last words, wi
 test('the picker opens only for a click, not when sharing ends during a start', async ({ page }) => {
   await shareMeeting(page)
   await recorder(page).click()
+  await page.getByLabel('Recognition mode').selectOption('local')
   for (const end of ['Stop sharing', 'closed window']) {
     await page.evaluate(() => window.meeting.hold('check'))
     const { asked } = await seen(page)
@@ -582,7 +583,7 @@ test('Share again asks for a new window, and a switch waits for the last words',
   })
   await expect(source(page)).toHaveValue('tab')
   // As after Pause, the next edits are corrections.
-  await expect(page.locator('.review')).toHaveText('Je vais à Lyon')
+  await expect(text(page)).toHaveValue('Je vais à Lyon')
   await expect(recorder(page)).toHaveAccessibleName('Start recording')
   await expect(recorder(page)).toBeFocused()
   expect(await seen(page)).toMatchObject({ asked: 2, tracks: ['ended,ended', 'ended,ended'], contexts: 'closed,closed' })
@@ -601,6 +602,8 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   await expect(page.getByLabel('Recording time')).toHaveText('00:01')
   await page.evaluate(() => { window.earlier = window.recognizer })
   await recorder(page).click()
+  await expect(page.getByRole('switch', { name: 'Track changes' })).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Track changes' }).check()
   const review = page.locator('.review')
   await review.press('End')
   await page.keyboard.insertText(' Oui.')
@@ -616,6 +619,8 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   })
   await say(page, 'Demain.')
   await recorder(page).click()
+  await expect(page.getByRole('switch', { name: 'Track changes' })).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Track changes' }).check()
   await expect(review).toContainText('Demain.')
   await expect(review).not.toContainText('En retard.')
   await expect(review.locator('ins')).toHaveText(' Oui.')
@@ -629,6 +634,8 @@ test('changing the source keeps the lesson, its feedback, its clock and undo', a
   expect(tracks).toEqual(['ended,ended'])
   await button(page, 'Undo').click()
   await recorder(page).click()
+  await expect(page.getByRole('switch', { name: 'Track changes' })).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Track changes' }).check()
   await expect(review.locator('ins')).toHaveCount(0)
   await expect(review).toContainText('Demain.')
 })
@@ -637,7 +644,7 @@ test('a reload remembers the source but shares nothing, and a new session ends s
   await shareMeeting(page)
   await say(page, 'Bonjour.')
   await recorder(page).click()
-  await expect(page.locator('.review')).toHaveText('Bonjour.')
+  await expect(text(page)).toHaveValue('Bonjour.')
   await button(page, 'New Session').click()
   await expect(page.locator('.review')).toHaveCount(0)
   await expect(text(page)).toHaveValue('')
@@ -647,7 +654,7 @@ test('a reload remembers the source but shares nothing, and a new session ends s
   await page.reload()
   await expect(source(page)).toHaveValue('meeting')
   await expect(recorder(page)).toHaveAccessibleName('Start recording')
-  await expect(notice(page)).toContainText('When Chrome asks')
+  await expect(notice(page)).toHaveCount(0)
   expect(await seen(page)).toMatchObject({ asked: 0, starts: [], contexts: '' })
 })
 
@@ -700,6 +707,7 @@ test('the toolbar holds the source, the level and every notice at each width', a
   await fits('idle')
   await recorder(page).click()
   await expect(recorder(page)).toHaveAccessibleName('Selecting audio…')
+  await expect(page.getByText(/When Chrome asks/)).toHaveCount(0)
   await fits('selecting')
   await page.evaluate(() => window.meeting.go())
   await expect(recorder(page)).toHaveAccessibleName('Pause')
