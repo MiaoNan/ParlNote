@@ -498,7 +498,7 @@ test('shortcuts work after choosing in a menu and in the question of the preview
   await page.keyboard.press('r')
   await previewing(page).check()
   await page.getByRole('textbox', { name: 'Question prompt' }).click()
-  await page.keyboard.press('m')
+  await page.keyboard.press('t')
   await expect(markup(page)).toBeChecked()
 })
 
