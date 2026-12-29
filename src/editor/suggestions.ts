@@ -20,24 +20,91 @@ export function restoreAnalysis(data?: Analysis): Analysis | undefined {
       && item.raw.end === item.raw.start + item.original.length)) return data
 }
 
+// One character stays one character, so positions in both texts are the same.
+const alike = (text: string) => text.replace(/’/g, "'").replace(/\s/g, ' ')
+const inWord = (text: string, at: number) => /[\p{L}\p{M}\p{N}]{2}/u.test(text.slice(Math.max(0, at - 1), at + 1))
+
+// A model can swap an apostrophe or drop the space beside the words. The words
+// must still be there, as whole words, and only one place may fit. The only
+// place still needs one side that agrees, or the model meant other words.
+function similarPhrase(source: string, proposal: Proposal) {
+  const text = alike(source), words = alike(proposal.original)
+  const before = alike(proposal.contextBefore).trim(), after = alike(proposal.contextAfter).trim()
+  const places: number[] = []
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+    if (!inWord(text, at) && !inWord(text, at + words.length)) places.push(at)
+  }
+  const fitting = places.filter(at => {
+    const left = text.slice(0, at).trimEnd().endsWith(before)
+    const right = text.slice(at + words.length).trimStart().startsWith(after)
+    return (left && right) || (places.length < 2 && ((left && before) || (right && after)))
+  })
+  return fitting.length === 1 ? fitting[0] : undefined
+}
+
 function locatePhrase(source: string, proposal: Proposal) {
   const { original, contextBefore, contextAfter } = proposal
   const phrase = contextBefore + original + contextAfter
   const match = source.indexOf(phrase)
-  if (match < 0 || source.indexOf(phrase, match + 1) >= 0) return
-  const start = match + contextBefore.length, end = start + original.length
+  if (match >= 0 && source.indexOf(phrase, match + 1) >= 0) return
+  const start = match < 0 ? similarPhrase(source, proposal) : match + contextBefore.length
+  if (start === undefined) return
+  const end = start + original.length
   // A model must not split a surrogate pair or a combining sequence.
   const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(source)
   if (segments.containing(start)?.index !== start || (end < source.length && segments.containing(end)?.index !== end)) return
   return { start, end }
 }
 
+// Every difference is shown to the student as a correction, so the words that
+// stay keep the apostrophes and spaces of the transcript.
+function inStyle(original: string, replacement: string) {
+  const curly = original.includes('’')
+  if (curly !== original.includes("'")) replacement = replacement.replace(/['’]/g, curly ? '’' : "'")
+  const room = Math.min(original.length, replacement.length)
+  let from = 0, to = 0
+  // Equal characters come first, or a line break is taken for the space of an added word.
+  for (const [a, b] of [[original, replacement], [alike(original), alike(replacement)]]) {
+    while (from < room - to && a[from] === b[from]) from++
+    while (to < room - from && a.at(-1 - to) === b.at(-1 - to)) to++
+  }
+  return original.slice(0, from) + replacement.slice(from, replacement.length - to) + original.slice(original.length - to)
+}
+
+// "ai" to "suis" also turns "j’" into "je", and "vais" to "aille" turns "je" into "j’".
+// Gemini can leave the short word out. Before h and most words with y, both exist.
+function withShortWord(source: string, raw: Span, replacement: string) {
+  const [short, letters, end] = /(?<![\p{L}\p{M}-])(j|m|n|d|qu)(e |['’])$/iu.exec(source.slice(0, raw.start)) ?? []
+  const elided = !/e/i.test(end), vowel = /^((?!onz|oui)[aàâæeéèêëiîïoôœuùûü]|y\b)/i.test(replacement)
+  if (!short || elided === vowel || !/^([^\P{L}hy]|y\b)/iu.test(replacement)) return { raw, replacement }
+  const apostrophe = source.includes('’') ? '’' : "'"
+  return { raw: { ...raw, start: raw.start - short.length }, replacement: letters + (elided ? 'e ' : apostrophe) + replacement }
+}
+
+// Nobody hears these endings: an/ans, arrive/arrivent, aller/allé, parti/partie, voyagerai/voyagerait.
+// A mistake that can be heard must stay one, so the plurals heard before a vowel (ils aiment) are left out.
+const sound = (text: string) => text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.map(word => word
+  .replace(/(?<=.{3}|[^e])(?<!^(il|elle|leur|autre|quel|quelle|quelque))s$/, '')
+  .replace(/(?<=.{3})(?<!^comm|[tv]i)ent$/, 'e')
+  .replace(/e[rz]$/, 'é')
+  .replace(/(?<=[ié]|[^q]u)e$/, '')
+  .replace(/(?<=[^e])(?<!^au)[tx]$/, '')).join(' ')
+
 export function analyzeSnapshot(input: Input, proposals: Proposal[]): Analysis {
   const pending: Anchored[] = []
-  for (const proposal of proposals) {
-    const raw = locatePhrase(input.transcript, proposal)
-    if (!raw || pending.some(other => overlaps(other.raw, raw))) continue
-    pending.push({ ...proposal, raw })
+  // An error matters more than a nicer wording of the same words.
+  const errorsFirst = [...proposals].sort((a, b) => Number(a.kind === 'reformulate') - Number(b.kind === 'reformulate'))
+  for (const proposal of errorsFirst) {
+    const place = locatePhrase(input.transcript, proposal)
+    if (!place) continue
+    const { raw, replacement } = withShortWord(input.transcript, place, proposal.replacement)
+    if (pending.some(other => overlaps(other.raw, raw))) continue
+    // Later checks compare with the transcript, so keep its spelling and not the model's copy.
+    const original = input.transcript.slice(raw.start, raw.end)
+    const item = { ...proposal, original, replacement: inStyle(original, replacement), raw }
+    // The recognizer chose the spelling, so it is never marked as the student's mistake.
+    if (item.kind === 'teach' && sound(original) === sound(replacement)) item.kind = 'fix'
+    if (validProposal(item)) pending.push(item)
   }
   pending.sort((a, b) => a.raw.start - b.raw.start)
   return { version, fingerprint: fingerprint(input), analyzedAt: Date.now(), pending }
@@ -112,9 +179,10 @@ export function suggestions(doc: DocumentText, analysis?: Analysis): Suggestion[
     if (!range || doc.edits.some(e => e.intent === 'Reformulate' && overlaps(e, range))) continue
     const wording = corrected.slice(range.start, range.end)
     if (item.kind !== 'reformulate' && wording !== original) continue
-    // A source fix cannot safely splice across separate correction records.
-    if (item.kind === 'fix' && corrections.some(e => overlaps(e, raw)
-      && (raw.start < e.start || raw.end > e.end))) continue
+    // A source fix cannot safely splice across separate correction records, or
+    // delete all the words of one: a correction of nothing makes the session unreadable.
+    if (item.kind === 'fix' && corrections.some(e => overlaps(e, raw) && (raw.start < e.start || raw.end > e.end
+      || (!item.replacement && raw.start === e.start && raw.end === e.end)))) continue
     const suggestion = { ...item, original: wording, range }
     if (validProposal(suggestion)) result.push(suggestion)
   }

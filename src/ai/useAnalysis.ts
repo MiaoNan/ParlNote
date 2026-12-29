@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { acceptSuggestion, analyzeSnapshot, dismiss, suggestions, type Analysis, type Suggestion } from '../editor/suggestions'
 import type { DocumentText, Action } from '../transcript/transcript'
-import { fingerprint, inputFor } from './config'
+import { fingerprint, inputFor, supported } from './config'
 import { gemini } from './gemini'
 import { RequestSlot } from './request'
 import { useAISettings } from './Settings'
@@ -9,8 +9,10 @@ import { useAISettings } from './Settings'
 // The workspace is keyed by session and question. Only intentional button
 // actions start a request. Effects can cancel one, never initiate one.
 export function useAnalysis(doc: DocumentText, prompt: string, language: string, initial: Analysis | undefined,
-  enabled: boolean, tracking: boolean, dispatch: (action: Action) => void) {
+  ready: boolean, tracking: boolean, dispatch: (action: Action) => void) {
   const { prefs, key } = useAISettings()
+  const french = supported(language)
+  const enabled = ready && french
   const dialog = useRef<HTMLDialogElement>(null)
   const [analysis, save] = useState(initial)
   const [request] = useState(() => new RequestSlot())
@@ -60,6 +62,7 @@ export function useAnalysis(doc: DocumentText, prompt: string, language: string,
   }
 
   function toggle(begin: () => void) {
+    if (!french) return
     if (showing) return setOpen(false)
     if (!cached && !configured) return dialog.current?.showModal()
     if (!tracking) begin()
@@ -75,11 +78,12 @@ export function useAnalysis(doc: DocumentText, prompt: string, language: string,
     save(result.analysis)
   }
 
-  const hint = showing ? 'Close AI suggestions' : loading ? 'Analyzing…' : error ? 'Analysis failed · Review and retry'
+  const hint = !french ? 'AI suggestions · French only for now'
+    : showing ? 'Close AI suggestions' : loading ? 'Analyzing…' : error ? 'Analysis failed · Review and retry'
     : cached ? items.length ? 'AI suggestions · ' + items.length + ' pending' : 'No pending suggestions'
     : configured ? 'Analyze with Gemini' : 'AI suggestions · ' + setup
   return {
-    analysis, cached, items, dialog, loading, completed, error, showing, toggle, hint,
+    analysis, cached, french, items, dialog, loading, completed, error, showing, toggle, hint,
     explanation: input.explanation, setup: configured ? '' : setup,
     enableTracking() {
       if (prefs.mode === 'Automatic' && key && !cached && enabled) analyze()

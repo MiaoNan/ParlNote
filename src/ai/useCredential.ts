@@ -37,7 +37,7 @@ export function useCredential() {
       setKey(value)
       setRemembered(!!value)
     }).catch(() => {
-      if (active) setStorageError('Could not read the saved key. You can still use a key in this tab.')
+      if (active) setStorageError('This browser could not read its storage. A key you enter works until you reload or close this page.')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
@@ -51,8 +51,8 @@ export function useCredential() {
     const task: Promise<void> = queue.current.then(() => store(value)).catch(() => {
       if (queue.current !== task) return
       setRemembered(false)
-      setStorageError(value ? 'Could not save the key. It stays in this tab.'
-        : 'Could not remove the saved key. Retry Clear API key before leaving.')
+      setStorageError(value ? 'Could not save the key. It works until you reload or close this page.'
+        : 'This browser’s storage did not respond, so a saved key may still be there. Press Clear API key to try again.')
     }).finally(() => {
       if (queue.current === task) setSaving(false)
     })

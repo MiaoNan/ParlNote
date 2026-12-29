@@ -121,8 +121,8 @@ h2 { font-size: 16px; font-weight: 600; }
 .primary:not(:disabled, [aria-disabled=true]):hover { filter: brightness(.91); }
 .secondary { border: 1px solid var(--edge); color: var(--ink); background: white; }
 .icon-btn { width: 36px; height: 36px; color: var(--soft); }
-:is(.icon-btn, .secondary, .pages button, .session-title, .session-actions button):not(:disabled):hover { background: var(--fill); color: var(--ink); }
-:is(.icon-btn, .secondary, .pages button, .session-title, .session-actions button):not(:disabled):active { background: var(--edge); }
+:is(.icon-btn, .secondary, .pages button, .session-title, .session-actions button):not(:disabled, [aria-disabled=true]):hover { background: var(--fill); color: var(--ink); }
+:is(.icon-btn, .secondary, .pages button, .session-title, .session-actions button):not(:disabled, [aria-disabled=true]):active { background: var(--edge); }
 .icon-btn.danger:not(:disabled):hover { color: var(--red); background: #fff0f1; }
 .link { color: var(--accent); min-height: 24px; font-size: 13px; }
 .link:hover, .confirm-delete button:hover { text-decoration: underline; }
@@ -366,7 +366,7 @@ del.break { white-space: normal; }
   .mode-toggle[aria-checked=true] { border: 2px solid; }
   .mode-state { outline: 1px solid; }
   .mode-state::before { background: ButtonText; }
-  .history-dialog, .shortcuts, .recording .primary { border: 1px solid; }
+  .history-dialog, .shortcuts, .ai-settings, .recording .primary { border: 1px solid; }
   .primary:is(:disabled, [aria-disabled=true]) { color: GrayText; }
   .writing .manuscript:focus, .reformulation textarea:focus { outline: 2px solid; outline-offset: -2px; }
 }
@@ -394,7 +394,7 @@ del.break { white-space: normal; }
 .page-footer > button:hover { color: var(--accent); }
 .shortcuts dl > div { padding-block: 10px; border-top: 1px solid var(--line); font-size: 13px; }
 .shortcuts kbd { white-space: nowrap; background: var(--fill); padding: 3px 6px; border-radius: 4px; font-size: 12px; }
-.history-dialog, .shortcuts {
+.history-dialog, .shortcuts, .ai-settings {
   margin: auto; width: min(610px, 94vw); max-height: 84dvh; padding: 20px 24px 24px;
   border-radius: 8px; color: var(--ink); box-shadow: var(--floating);
 }
@@ -404,10 +404,10 @@ del.break { white-space: normal; }
 /* The heading and the marked deletions stay above the row with the focus. */
 .history-dialog { scroll-padding-top: 52px; }
 .history-dialog:has(> .pending-deletions) { scroll-padding-top: 100px; }
-.history-dialog::backdrop, .shortcuts::backdrop { background: #20233745; }
+:is(.history-dialog, .shortcuts, .ai-settings)::backdrop { background: #20233745; }
 .history-heading .clear-all { margin-left: auto; color: var(--red); font-size: 13px; padding: 6px; }
 .history-heading .clear-all:hover { background: #fff0f1; }
-.history-heading, .shortcuts > div:first-child {
+.history-heading, .shortcuts > div:first-child, .ai-settings header {
   position: sticky; top: -20px; z-index: 1; margin: -20px -24px 0; padding: 20px 24px 8px; background: white;
 }
 .history-done { height: 32px; padding-inline: 12px; }
@@ -590,29 +590,41 @@ body:has(.picker select:open) .tool-tip { display: none; }
 }
 
 .ai-config { flex: none; }
-.ai-settings {
-  width: min(410px, 94vw); max-height: 92dvh; margin: auto; border-radius: 12px;
-  box-shadow: var(--floating); color: var(--ink); font-size: 13px;
-}
-.ai-settings::backdrop { background: #20233745; }
-.ai-settings section { display: grid; gap: 10px; padding: 16px 20px 20px; }
-.ai-settings :is(header, section > label, .key-heading, .key-controls), .ai-footer {
+/* It hangs from the top, so a longer message moves only what is below it.
+   The control with the focus stays below the heading, with the line under it in view. */
+.ai-settings { width: min(420px, 94vw); max-height: 88dvh; margin-top: 6dvh; font-size: 13px; scroll-padding: 72px 0 48px; }
+.ai-settings[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ai-settings :is(header, .key-heading, .key-status, .ai-done), .ai-footer {
   display: flex; gap: 8px; align-items: center; justify-content: space-between;
 }
-.ai-settings :is(.key-heading, .key-controls) { flex-wrap: wrap; }
-.ai-settings :is(label, h2) { font-weight: 600; }
-.ai-settings :is(select, .key-entry input) {
-  min-width: 0; background: white; border: 1px solid var(--edge); border-radius: 6px;
-  padding: 7px; font-weight: 400; color: var(--ink); outline-color: var(--accent);
+.ai-settings :is(.key-heading, .key-status, .ai-done) { gap: 4px 12px; }
+.ai-settings .key-heading { flex-wrap: wrap; }
+.ai-settings label { font-weight: 600; }
+.ai-settings > label:not(.remember-key) {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(144px, 48%); align-items: center; gap: 12px;
 }
-.ai-settings select { width: 48%; }
+.ai-settings :is(select, .key-entry input) {
+  min-width: 0; height: 36px; padding: 0 8px; background: white; border: 1px solid var(--edge); border-radius: 6px;
+  font-weight: 400; color: var(--ink); outline-color: var(--accent);
+}
 .ai-settings .key-entry { display: flex; gap: 4px; }
 .ai-settings .key-entry input { flex: 1; }
-.ai-settings label.remember-key { justify-content: flex-start; cursor: pointer; }
+.ai-settings .key-status { align-items: baseline; min-height: 24px; margin-top: -4px; }
+.ai-settings .key-status button { flex: none; }
+.ai-settings :is(.key-heading, .ai-done) { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.ai-settings .ai-done { align-items: end; }
+.ai-settings .remember-key { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .remember-key input { accent-color: var(--accent); width: 15px; height: 15px; }
 .ai-settings a { color: var(--accent); font-size: 12px; }
 .ai-settings p { color: var(--muted); font-size: 12px; }
-.ai-settings p[role=status] { min-height: 3lh; }
-.ai-settings .privacy { border-top: 1px solid var(--line); padding-top: 10px; }
-.ai-settings section > .secondary { justify-self: end; }
+/* A hint stays close to the control above it. */
+.ai-settings :is(#ai-mode, #ai-remember) { margin-top: -6px; }
+.ai-settings #ai-remember { padding-left: 23px; }
+.ai-settings #ai-notice { padding: 8px 12px; border-radius: 6px; background: var(--question-bg); color: var(--soft); }
+.ai-settings [data-result=works] { color: var(--green); }
+.ai-settings :is([data-result=fails], [role=alert]) { color: var(--red); }
+@media (max-width: 380px) {
+  .ai-settings .key-entry { flex-wrap: wrap; }
+  .ai-settings .key-entry input { flex-basis: 60%; }
+}
 .assistant[data-error=true] span { background: var(--red); }
