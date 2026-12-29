@@ -3,7 +3,7 @@ import { SuggestionPanel } from './editor/SuggestionPanel'
 import { suggestions, acceptSuggestion } from './editor/suggestions'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FilePlus, FileText, Keyboard, PenLine, Redo2, Sparkles, TextCursorInput, Undo2, X } from 'lucide-react'
+import { BookOpenText, ChevronLeft, ChevronRight, Download, Eye, FileDiff, FilePlus, FileText, Keyboard, PenLine, Redo2, Sparkles, TextCursorInput, Undo2, X } from 'lucide-react'
 import { QuestionPrompt } from './editor/QuestionPrompt'
 import { Review, TranscriptField, type Place } from './editor/Editor'
 import { Language, Recorder } from './speech/Recorder'
@@ -36,7 +36,7 @@ function PageFooter() {
   const shortcuts = [
     ['Track changes', 'T'],
     ['Preview', 'P'],
-    ['Show markup in preview', 'M'],
+    ['Show markup in preview', 'T'],
     ['Start or pause recording', 'R'],
     ['New page', 'N'],
     ['Previous / next page', '← / →'],
@@ -508,9 +508,6 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
           <div className="sheet-heading" lang="en" role="group" aria-label="Transcript tools">
             <div className="sheet-actions">
               <h2 className="section-label transcript-label"><FileText size={16} aria-hidden="true" />Transcript</h2>
-              {previewing && <ModeToggle label="Show markup" shortcut="M" active={view === 'Markup'}
-                hint={view === 'Markup' ? 'Show the clean final text' : 'Show corrections and reformulations'}
-                toggle={() => setView(view === 'Markup' ? 'Corrections' : 'Markup')} />}
               {example && !previewing && <button className="example" aria-label="Clear example"
                 onClick={event => {
                   if (event.detail > 1) return
@@ -549,20 +546,25 @@ function Workspace({ session, audio }: { session: Session; audio: SharedAudio })
                     onClick={() => travel('redo')}><Redo2 size={18} /></button>
                 </span>
               </div>
-              {!previewing && <ModeToggle label={canTrack ? 'Track changes' : 'Fix transcript'}
-                shortcut="T" active={canTrack && tracking} disabled={!canTrack}
-                icon={canTrack ? <PenLine size={17} /> : <TextCursorInput size={17} />}
-                hint={recording ? 'Fix transcript · Pause recording to mark corrections'
-                  : hasText ? 'Track changes' : 'Fix transcript · Add text to enable corrections'}
-                toggle={() => {
-                  if (tracking) {
-                    dictated.current = false
-                    setReview(false)
-                  } else {
-                    if (interrupted) mic.stop()
-                    beginReview()
-                  }
-                }} />}
+              {previewing
+                ? <ModeToggle label="Show markup" shortcut="T" active={view === 'Markup'}
+                    icon={<FileDiff size={17} />}
+                    hint={view === 'Markup' ? 'Show the clean final text' : 'Show corrections and reformulations'}
+                    toggle={() => setView(view === 'Markup' ? 'Corrections' : 'Markup')} />
+                : <ModeToggle label={canTrack ? 'Track changes' : 'Fix transcript'}
+                    shortcut="T" active={canTrack && tracking} disabled={!canTrack}
+                    icon={canTrack ? <PenLine size={17} /> : <TextCursorInput size={17} />}
+                    hint={recording ? 'Fix transcript · Pause recording to mark corrections'
+                      : hasText ? 'Track changes' : 'Fix transcript · Add text to enable corrections'}
+                    toggle={() => {
+                      if (tracking) {
+                        dictated.current = false
+                        setReview(false)
+                      } else {
+                        if (interrupted) mic.stop()
+                        beginReview()
+                      }
+                    }} />}
               <button ref={assistant} className="icon-btn assistant" aria-label="AI suggestions" aria-haspopup="dialog"
                 aria-expanded={showingSuggestions} disabled={!canTrack}
                 data-tip={showingSuggestions ? 'Close suggestions' : 'AI suggestions · Offline demo'}
